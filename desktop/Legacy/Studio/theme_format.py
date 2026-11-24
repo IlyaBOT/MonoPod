@@ -154,7 +154,7 @@ def demo_preview(opts):
                     base=back if back is not None else im.getpixel((x+xx,y+yy))
                     im.putpixel((x+xx,y+yy),tuple(round(base[i]*(1-a)+fore[i]*a) for i in range(3)))
             x+=adv
-    text_at(5,2,'iPod',opts.main_size,fg)
+    text_at(5,2,'MonoPod',opts.main_size,fg)
     # 18x9 battery pictogram; this editor does not know the device voltage.
     d.rectangle((136,6,154,14),outline=fg)
     d.rectangle((155,9,156,11),fill=fg)

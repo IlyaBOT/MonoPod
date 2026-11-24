@@ -6,6 +6,7 @@ using Microsoft.Win32;
 namespace MonoPod.Desktop.Forms;
 public sealed partial class MainForm : Form
 {
+    static readonly string ProductTitle = "MonoPod Desktop " + typeof(MainForm).Assembly.GetName().Version!.ToString(3);
     readonly Preferences prefs;
     readonly AppLog log = new();
     IMonoPodTransport? transport;
@@ -48,7 +49,8 @@ public sealed partial class MainForm : Form
         Dock = DockStyle.Top,
         Height = 62,
         Padding = new(10, 4, 5, 2),
-        AutoEllipsis = true
+        AutoEllipsis = true,
+        UseMnemonic = false
     }, storage = new()
     {
         AutoSize = true
@@ -106,7 +108,7 @@ public sealed partial class MainForm : Form
         prefs = preferences ?? Preferences.Load();
         index = new LibraryIndex(Path.Combine(Path.GetDirectoryName(prefs.StoreFileName)!,"library-cache"));
         this.smoke = smoke;
-        Text = "MonoPod Desktop 1.3.0";
+        Text = ProductTitle;
         Width = 1280;
         Height = 820;
         MinimumSize = new(920, 620);
@@ -151,7 +153,7 @@ public sealed partial class MainForm : Form
         Item(tools, "Settings", () => tabs.SelectedIndex = 3);
         var help = Menu("Help");
         Item(help, "User guide", () => OpenDoc("USER_GUIDE_RU.md"));
-        Item(help, "About", () => MessageBox.Show(this, "MonoPod Desktop 1.3.0\r\nNative Windows Forms · .NET 8\r\nMonoPod firmware 0.10.6.6 / MPOD1 v4 + OTA v1\r\nUSB CDC and local HTTP sync.", "About MonoPod"));
+        Item(help, "About", () => MessageBox.Show(this, ProductTitle + "\r\nNative Windows Forms · .NET 8\r\nMPOD1 v4 + OTA v1\r\nUSB CDC and local HTTP sync.", "About MonoPod"));
         MainMenuStrip = menu;
         var top = new FlowLayoutPanel
         {
@@ -176,7 +178,7 @@ public sealed partial class MainForm : Form
         var strip = new StatusStrip();
         strip.Items.AddRange([status, transferBar, cancel, transportStatus]);
         cancel.Click += (_, _) => operation?.Cancel();
-        themeEditor = new(prefs, UploadTheme, ReadTheme)
+        themeEditor = new(prefs, UploadTheme, ReadTheme, writeBootLogo: WriteBootLogo, readBootLogo: ReadBootLogo)
         {
             TopLevel = false,
             FormBorderStyle = FormBorderStyle.None,
@@ -373,7 +375,7 @@ public sealed partial class MainForm : Form
         };
         ShowInfo();
         SetState();
-        log.Write("MonoPod Desktop 1.3.0 started.");
+        log.Write(ProductTitle + " started.");
     }
 
     static DataGridView Grid()
@@ -492,11 +494,14 @@ public sealed partial class MainForm : Form
         cancel.Enabled = busy;
         tabs.TabPages[3].Enabled = !busy;
         clockSyncButton.Enabled = !busy && connected && device?.Supports("clock_sync") == true;
+        deviceNameBox.Enabled = applyDeviceName.Enabled = !busy && transport is IDeviceNameTransport &&
+            device?.Supports("device_name") == true;
         foreach (var(control, cap)in commands)
             control.Enabled = !busy && connected && (cap == null || device?.Supports(cap) == true);
         themeEditor.SetDeviceState(!busy && connected && device?.Supports("theme") == true,
             !busy && connected && device?.Supports("theme_get") == true,
-            connected && device?.Protocol < 4 ? "Upload Theme (MPT1)" : "Upload Theme");
+            connected && device?.Protocol < 4 ? "Upload Theme (MPT1)" : "Upload Theme",
+            !busy && connected && device?.Supports("bootlogo_v1") == true);
         if (MainMenuStrip != null)
             foreach (ToolStripMenuItem group in MainMenuStrip.Items)
                 foreach (ToolStripItem item in group.DropDownItems)
@@ -781,6 +786,7 @@ public sealed partial class MainForm : Form
     });
     void ShowInfo()
     {
+        ShowDeviceName();
         if (device == null)
         {
             details.Text = "Disconnected";
@@ -792,7 +798,7 @@ public sealed partial class MainForm : Form
             return;
         }
 
-        details.Text = $"Device: MonoPod    Firmware: {device.Firmware}    Protocol: {device.Protocol}    Sync: {device.SyncMode}    Tracks: {(dbActive?indexedTracks.Count:device.Tracks)}    {indexState}    IP: {device.Ip}";
+        details.Text = $"Device: {device.DeviceName}    Firmware: {device.Firmware}    Protocol: {device.Protocol}    Sync: {device.SyncMode}    Tracks: {(dbActive?indexedTracks.Count:device.Tracks)}    {indexState}    IP: {device.Ip}";
         long used = Math.Max(0, device.TotalBytes - device.FreeBytes);
         storage.Text = $"microSD: {DisplayValue.Size(device.TotalBytes)}   Used: {DisplayValue.Size(used)}   Free: {DisplayValue.Size(device.FreeBytes)}";
         capacity.Value = device.TotalBytes > 0 ? (int)Math.Clamp(used * 100d / device.TotalBytes, 0, 100) : 0;
@@ -1293,23 +1299,82 @@ public sealed partial class MainForm : Form
         {
             await EnsureSync(ct);
             const string path = "/MonoPod/theme.mpt";
-            var stat = await transport!.StatAsync(path, ct);
-            if (stat.Directory || stat.Size < 28 || stat.Size > ThemeDocument.MaxPayload + 44)
-                throw new InvalidDataException("Theme exceeds maximum size.");
-            using var result = new MemoryStream();
-            while (result.Length < stat.Size)
-            {
-                var data = await transport.ReadRangeAsync(path, result.Length, (int)Math.Min(16384, stat.Size - result.Length), ct);
-                if (data.Length == 0)
-                    throw new EndOfStreamException();
-                result.Write(data);
-            }
-
-            var downloaded = result.ToArray();
+            var downloaded = await ReadBoundedFile(path, 28, ThemeDocument.MaxPayload + 44, ct);
             ThemeDocument.Decode(downloaded);
             bytes = downloaded;
         });
         return succeeded ? bytes : null;
+    }
+
+    async Task<byte[]> ReadBoundedFile(string path, int minSize, int maxSize, CancellationToken ct)
+    {
+        var stat = await transport!.StatAsync(path, ct);
+        if (stat.Directory || stat.Size < minSize || stat.Size > maxSize)
+            throw new InvalidDataException("The device file has an invalid size.");
+        using var result = new MemoryStream((int)stat.Size);
+        while (result.Length < stat.Size)
+        {
+            int count = (int)Math.Min(16384, stat.Size - result.Length);
+            var data = await transport.ReadRangeAsync(path, result.Length, count, ct);
+            if (data.Length == 0 || data.Length > count)
+                throw new InvalidDataException("Unexpected length while reading the device file.");
+            result.Write(data);
+        }
+        return result.ToArray();
+    }
+
+    async Task<(bool Read, byte[]? Data)> ReadBootLogo()
+    {
+        byte[]? data = null;
+        bool read = await Run("Reading boot logo", async ct =>
+        {
+            NeedBootLogo();
+            await EnsureSync(ct);
+            try
+            {
+                var bytes = await ReadBoundedFile(BootLogoDocument.RemotePath, 12,
+                    BootLogoDocument.MaxFileSize, ct);
+                BootLogoDocument.Decode(bytes);
+                data = bytes;
+            }
+            catch (DeviceException error) when (error.Code == "NOT_FOUND")
+            {
+                log.Write("The player uses its built-in boot logo.");
+            }
+        });
+        return (read, data);
+    }
+
+    Task<bool> WriteBootLogo(byte[]? data) => Run(data == null ? "Restoring built-in boot logo" : "Installing boot logo", async ct =>
+    {
+        NeedBootLogo();
+        await EnsureSync(ct);
+        if (data == null)
+        {
+            try { await transport!.DeleteAsync(BootLogoDocument.RemotePath, false, ct); }
+            catch (DeviceException error) when (error.Code == "NOT_FOUND") { }
+            log.Write("Built-in boot logo will be used at the next startup.");
+        }
+        else
+        {
+            BootLogoDocument.Decode(data);
+            string temporaryFile = Path.GetTempFileName();
+            try
+            {
+                await File.WriteAllBytesAsync(temporaryFile, data, ct);
+                var progress = new Progress<TransferProgress>(p => transferBar.Value = (int)Math.Clamp(p.Percent, 0, 100));
+                await transport!.UploadAsync(temporaryFile, BootLogoDocument.RemotePath, true, progress, ct);
+                log.Write("Boot logo installed and ready for the next startup.");
+            }
+            finally { File.Delete(temporaryFile); }
+        }
+    });
+
+    void NeedBootLogo()
+    {
+        Require();
+        if (device?.Supports("bootlogo_v1") != true)
+            throw new NotSupportedException("This firmware does not support custom boot logos.");
     }
 
     async Task UploadTheme(byte[] bytes, bool smooth)

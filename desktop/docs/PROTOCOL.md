@@ -22,6 +22,7 @@ Version 4 extensions use `MPOD1 X <command>`. Paths are uppercase/lowercase hexa
 | THEME | pathHex size 8hexCRC 1 | Same transaction as PUT; target must be /MonoPod/theme.mpt |
 | THEMEINFO | optional path ignored | STAT of installed theme |
 | SMOOTH | 0/1 | OK SMOOTHING |
+| NAME | nameHex or - | OK NAME_SET |
 
 The next READ command acknowledges successful receipt of the previous block. There is no unsolicited binary download stream. CRC32 is standard IEEE reflected polynomial 0xEDB88320, initial/final XOR 0xFFFFFFFF. Zero-length READ has CRC 00000000. An empty PUT commits without NEXT. File size is bounded to 1 GiB, but large audio data never resides in device RAM. Upload NEXT is limited to 1024 bytes; each requested block is written before the next request. Bad CRC/length never replaces the old file. After an upload error with uncertain framing the host closes the port. Device receiver aborts after 15 seconds idle, drains residual input until 1.5 seconds quiet; reconnect after 18 seconds and restart the transfer.
 
@@ -49,6 +50,11 @@ Paths use URL query encoding. HTTP is unauthenticated local HTTP; do not publish
 | POST | /api/scan | rebuild media index |
 | POST | /api/sync/end | safe end; HTTP reply is sent before server stops |
 | POST | /api/clock | form fields unix, timezone (POSIX TZ), ntp=0/1; optional ntp_server when advertised |
+| POST | /api/name | name as URL-encoded UTF-8 in the query |
+
+When the player advertises `device_name`, DeviceInfo reports its current `device_name`. Updating the name requires active Sync on the same transport. Names accept up to 12 printable Unicode scalar values. Use an empty HTTP name or `NAME -` to restore MonoPod.
+
+The `bootlogo_v1` capability enables read, write and delete for the exact path `/MonoPod/bootlogo.mpb` through the standard file operations. An MPB1 file starts with ASCII MPB1 and four little-endian 16-bit values for width 160, height 128, frame count 1–60 and a reserved zero. Each frame begins with its 16-bit delay in milliseconds and has 160×128 little-endian RGB565 pixels in top-down row order. A static frame can use a zero delay. Animated frames use at least 20 ms each and at most 1850 ms in total. Startup plays each frame sequence once.
 
 The actual 0.10.6 firmware identifies a theme by URI `/api/theme`, not by a `theme=1` query flag on `/api/fs/upload`. Desktop 1.1 therefore uses `/api/theme?size=...&crc=...&replace=1` for strict theme transfers. The old theme route without size/CRC is retained only for legacy firmware. Legacy /upload, /api/smoothing, /api/theme/reset, /time and /api/info remain. Old INFO fields sd_total_mb/sd_used_mb are understood by Desktop. Version 4 write operations must return HTTP success and JSON `{"ok":true}`; a generic HTTP 200 page is not a commit acknowledgement. Write error response bodies carry the error code; stat not found is 404, IO read failure 500, conflict 409, strict upload rejection 422.
 

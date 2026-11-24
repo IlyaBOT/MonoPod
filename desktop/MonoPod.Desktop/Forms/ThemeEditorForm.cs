@@ -3,7 +3,7 @@ using MonoPod.Desktop.Themes;
 using System.Text.Json;
 
 namespace MonoPod.Desktop.Forms;
-public sealed class ThemeEditorForm : Form
+public sealed partial class ThemeEditorForm : Form
 {
     readonly PixelPictureBox preview = new()
     {
@@ -40,6 +40,7 @@ public sealed class ThemeEditorForm : Form
         DropDownStyle = ComboBoxStyle.DropDownList,
         Width = 200
     };
+    readonly ComboBox preset = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
     readonly TextBox[] colorBoxes = new TextBox[12];
     readonly System.Windows.Forms.Timer timer = new()
     {
@@ -67,7 +68,8 @@ public sealed class ThemeEditorForm : Form
     };
 
     public ThemeEditorForm(Services.Preferences prefs, Func<byte[], bool, Task> upload, Func<Task<byte[]?>> readTheme,
-        Func<ThemeProfile, Task<ThemeDocument>>? rasterize = null)
+        Func<ThemeProfile, Task<ThemeDocument>>? rasterize = null,
+        Func<byte[]?, Task<bool>>? writeBootLogo = null, Func<Task<(bool Read, byte[]? Data)>>? readBootLogo = null)
     {
         this.prefs = prefs;
         this.upload = upload;
@@ -103,6 +105,23 @@ public sealed class ThemeEditorForm : Form
         outer.Controls.Add(left);
         outer.Controls.Add(right);
         Controls.Add(outer);
+        var presetRow = new FlowLayoutPanel { AutoSize = true };
+        presetRow.Controls.AddRange([new Label { Text = "Standard theme", AutoSize = true }, preset]);
+        preset.Items.AddRange(ThemePresets.Names);
+        preset.SelectedIndexChanged += (_, _) =>
+        {
+            if (loading || !ThemePresets.IsValid(preset.SelectedIndex))
+                return;
+            int index = preset.SelectedIndex;
+            var selected = ThemePresets.LoadDocument(index);
+            prefs.Theme = new() { Preset = index, FontPath = "", Colors = selected.Colors };
+            ApplyProfile();
+            document = selected;
+            rasterNeeded = false;
+            SetBootLogo(null);
+            Queue(false);
+        };
+        left.Controls.Add(presetRow);
         var fontRow = new FlowLayoutPanel
         {
             AutoSize = true
@@ -193,6 +212,7 @@ public sealed class ThemeEditorForm : Form
         {
             prefs.Theme = new();
             ApplyProfile();
+            SetBootLogo(null);
             Queue(true);
         });
         actions.Controls.Add(UploadButton);
@@ -210,6 +230,7 @@ public sealed class ThemeEditorForm : Form
                     return;
                 var theme = ThemeDocument.Decode(bytes);
                 prefs.Theme.Colors = theme.Colors;
+                prefs.Theme.Preset = -1;
                 ApplyProfile();
                 document = theme;
                 rasterNeeded = false;
@@ -227,11 +248,11 @@ public sealed class ThemeEditorForm : Form
             }
         };
         left.Controls.Add(actions);
-        screen.Items.AddRange(["Main Menu", "Settings", "Now Playing", "Sync Mode"]);
+        screen.Items.AddRange(["Main Menu", "Settings", "Now Playing", "Sync Mode", "Boot logo"]);
         screen.SelectedIndex = 0;
         right.Controls.Add(screen);
         right.Controls.Add(preview);
-        right.Controls.Add(new Label { Text = "160 × 128 pixels · RGB565\r\nPreview uses the exported glyph coverage and device blend formula.\r\nSample screens and sample battery level.", AutoSize = true, MaximumSize = new(450, 0) });
+        right.Controls.Add(BootControls(writeBootLogo, readBootLogo));
         browse.Click += (_, _) =>
         {
             using var dialog = new OpenFileDialog
@@ -242,13 +263,30 @@ public sealed class ThemeEditorForm : Form
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
                 fontPath.Text = dialog.FileName;
+                preset.SelectedIndex = -1;
                 Queue(true);
             }
         };
-        mainSize.ValueChanged += (_, _) => Queue(true);
-        smallSize.ValueChanged += (_, _) => Queue(true);
+        void OnSizeChange(object? _, EventArgs args)
+        {
+            if (loading)
+                return;
+            preset.SelectedIndex = -1;
+            Queue(true);
+        }
+        mainSize.ValueChanged += OnSizeChange;
+        smallSize.ValueChanged += OnSizeChange;
         smoothing.CheckedChanged += (_, _) => Queue(false);
-        screen.SelectedIndexChanged += (_, _) => Queue(false);
+        screen.SelectedIndexChanged += (_, _) =>
+        {
+            if (screen.SelectedIndex == BootScreen)
+                StartBootPreview();
+            else
+            {
+                StopBootPreview();
+                Queue(false);
+            }
+        };
         UploadButton.Click += async (_, _) =>
         {
             if (actionBusy)
@@ -301,10 +339,11 @@ public sealed class ThemeEditorForm : Form
         };
     }
 
-    public void SetDeviceState(bool uploadEnabled, bool readEnabled, string uploadText)
+    public void SetDeviceState(bool uploadEnabled, bool readEnabled, string uploadText, bool bootLogoEnabled = false)
     {
         canUpload = uploadEnabled;
         canRead = readEnabled;
+        canUseBootLogo = bootLogoEnabled;
         UploadButton.Text = uploadText;
         UpdateDeviceButtons();
     }
@@ -313,6 +352,8 @@ public sealed class ThemeEditorForm : Form
     {
         UploadButton.Enabled = canUpload && !actionBusy;
         ReadButton.Enabled = canRead && !actionBusy;
+        uploadBootButton.Enabled = restoreBootButton.Enabled = readBootButton.Enabled = canUseBootLogo && !actionBusy;
+        importBootButton.Enabled = !actionBusy;
     }
 
     static Color? ParseColor(string text)
@@ -338,6 +379,7 @@ public sealed class ThemeEditorForm : Form
         timer.Stop();
         loading = true;
         var p = prefs.Theme;
+        preset.SelectedIndex = ThemePresets.IsValid(p.Preset) ? p.Preset : -1;
         fontPath.Text = p.FontPath;
         mainSize.Value = Math.Clamp(p.MainSize, 8, 20);
         smallSize.Value = Math.Clamp(p.SmallSize, 8, 16);
@@ -368,7 +410,8 @@ public sealed class ThemeEditorForm : Form
             MainSize = (int)mainSize.Value,
             SmallSize = (int)smallSize.Value,
             Smoothing = smoothing.Checked,
-            Colors = colors
+            Colors = colors,
+            Preset = preset.SelectedIndex
         };
     }
 
@@ -396,10 +439,8 @@ public sealed class ThemeEditorForm : Form
                 // A caller waiting for Rebuild receives the current document, not
                 // an early return caused by a competing timer or an obsolete job.
                 document.Colors = profile.Colors;
-                var image = ThemeRasterizer.Preview(document, profile.Smoothing, screen.SelectedIndex);
-                var old = preview.Image;
-                preview.Image = image;
-                old?.Dispose();
+                if (screen.SelectedIndex != BootScreen)
+                    ShowPreview(ThemeRasterizer.Preview(document, profile.Smoothing, screen.SelectedIndex, deviceName));
                 preview.AccessibleDescription = null;
                 prefs.Theme = profile;
                 prefs.Save();
@@ -424,6 +465,7 @@ public sealed class ThemeEditorForm : Form
             throw new InvalidDataException("Theme exceeds firmware limit.");
         var theme = ThemeDocument.Decode(File.ReadAllBytes(dialog.FileName));
         prefs.Theme.Colors = theme.Colors;
+        prefs.Theme.Preset = -1;
         ApplyProfile();
         document = theme;
         rasterNeeded = false;
@@ -465,7 +507,7 @@ public sealed class ThemeEditorForm : Form
             };
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
-                var data = new ProfileFile(prefs.Theme, Convert.ToBase64String(document!.Encode()));
+                var data = new ProfileFile(prefs.Theme, document!.Encode(), bootLogo?.Encode());
                 File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }));
             }
         }
@@ -483,13 +525,16 @@ public sealed class ThemeEditorForm : Form
         };
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
-        if (new FileInfo(dialog.FileName).Length > 524288)
-            throw new InvalidDataException("Theme profile exceeds 512 KiB.");
+        if (new FileInfo(dialog.FileName).Length > 4 * 1024 * 1024)
+            throw new InvalidDataException("Theme profile exceeds 4 MiB.");
         var file = JsonSerializer.Deserialize<ProfileFile>(File.ReadAllText(dialog.FileName)) ?? throw new InvalidDataException("Invalid profile");
         if (file.Options is null || file.Options.Colors is null || file.Options.Colors.Length != 12)
             throw new InvalidDataException("Invalid profile palette.");
-        var imported = file.Theme == null ? null : ThemeDocument.Decode(Convert.FromBase64String(file.Theme));
+        var imported = file.Theme == null ? null : ThemeDocument.Decode(file.Theme);
+        var importedLogo = file.BootLogo == null ? null : BootLogoDocument.Decode(file.BootLogo);
         prefs.Theme = file.Options;
+        if (imported != null && !File.Exists(prefs.Theme.FontPath))
+            prefs.Theme.FontPath = "";
         ApplyProfile();
         if (imported != null)
         {
@@ -497,16 +542,18 @@ public sealed class ThemeEditorForm : Form
             rasterNeeded = false;
         }
 
+        SetBootLogo(importedLogo);
         Queue(file.Theme == null);
     }
 
-    sealed record ProfileFile(ThemeProfile Options, string? Theme);
+    sealed record ProfileFile(ThemeProfile Options, byte[]? Theme, byte[]? BootLogo = null);
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
             generation++;
             timer.Dispose();
+            bootTimer.Dispose();
             preview.Image?.Dispose();
         }
 

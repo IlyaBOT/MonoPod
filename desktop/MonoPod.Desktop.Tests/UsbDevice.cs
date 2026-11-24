@@ -34,6 +34,8 @@ public sealed class UsbDevice : ISerialLink
     public bool ClockSupported { get; set; }
     public bool CustomNtp { get; set; }
     public ClockConfiguration? Clock { get; private set; }
+    public bool SupportsDeviceName { get; set; }
+    public string DisplayName { get; private set; } = DeviceName.Default;
 
     void Reply(string s)
     {
@@ -143,9 +145,11 @@ public sealed class UsbDevice : ISerialLink
             if(Database!=null)caps.Add("library_db_v1");
             if (ClockSupported) caps.Add("clock_sync");
             if (CustomNtp) caps.Add("ntp_server");
+            if (SupportsDeviceName) caps.Add("device_name");
             Reply("OK " + System.Text.Json.JsonSerializer.Serialize(new DeviceInfo
             {
                 Firmware = "0.10.6", Protocol = 4, SdReady = true, TotalBytes = 34359738368, FreeBytes = FreeBytes,
+                DeviceName = DisplayName,
                 SyncMode = Sync ? "usb" : "none", Capabilities = caps.ToArray(), ClockUnix = Clock?.UnixSeconds ?? 0,
                 Timezone = Clock?.Timezone ?? "", NtpEnabled = Clock?.NtpEnabled ?? false, NtpServer = Clock?.NtpServer ?? "pool.ntp.org"
             }, WireJson.Options));
@@ -172,6 +176,12 @@ public sealed class UsbDevice : ISerialLink
         }
 
         string op = t[1];
+        if (op == "NAME" && SupportsDeviceName)
+        {
+            DisplayName = t[2] == "-" ? DeviceName.Default : PathOf(t[2]);
+            Reply("OK NAME_SET");
+            return;
+        }
         if(op=="DBINFO" && Database!=null){Reply($"OK {{\"schema\":1,\"generation\":7,\"count\":54,\"size\":{Database.Length},\"dirty\":false}}");return;}
         if(op=="DBREFRESH" && Database!=null){Reply("OK GENERATION 7");return;}
         if(op=="DBREAD" && Database!=null)

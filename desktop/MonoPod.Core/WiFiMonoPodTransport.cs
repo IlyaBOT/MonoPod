@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Text.Json;
 
 namespace MonoPod.Core;
-public sealed partial class WiFiMonoPodTransport : IMonoPodTransport, IClockTransport
+public sealed partial class WiFiMonoPodTransport : IMonoPodTransport, IClockTransport, IDeviceNameTransport
 {
     readonly HttpClient client;
     readonly TimeSpan requestTimeout, transferIdleTimeout;
@@ -262,6 +262,12 @@ public sealed partial class WiFiMonoPodTransport : IMonoPodTransport, IClockTran
         using var body = new FormUrlEncodedContent(fields);
         await Response(await client.PostAsync("api/clock", body, deadline.Token), deadline.Token, requireAcknowledgement: true);
     }
+    public Task SetDeviceNameAsync(string name, CancellationToken ct)
+    {
+        Need("device_name");
+        return Post("api/name?name=" + Uri.EscapeDataString(DeviceName.Normalize(name)), ct);
+    }
+
     public ValueTask DisposeAsync()
     {
         client.Dispose();

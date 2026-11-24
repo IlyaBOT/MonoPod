@@ -1,6 +1,7 @@
 #pragma once
 #include "Config.h"
 #include "Types.h"
+#include "BootLogoAsset.h"
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7735.h>
@@ -9,9 +10,9 @@ class Display {
 public:
   Display();
   void begin();
-  void palette(uint8_t p);
   bool reloadTheme();
-  bool themeLoaded() const;
+  bool selectTheme(uint8_t preset);
+  uint8_t activePreset() const{return themePreset_;}
   void clear();
   void startFrame(); // draw offscreen when PSRAM/RAM is available
   void endFrame(); // one full-screen SPI transfer: no visible erase/flicker
@@ -33,7 +34,8 @@ public:
   void nowPlayingControls(uint8_t mode,uint8_t progress,uint8_t volume,uint8_t scrub,uint32_t elapsed,uint32_t remaining,bool knownDuration,uint32_t scrubSeconds=UINT32_MAX);
   uint8_t batteryBand() const;
   void batteryIcon();
-  void bootLogo();
+  void bootLogo(bool hasCard);
+  bool bootLogoTick();
   bool streamMonoFrame(const uint8_t* packed, uint16_t white=0xffff, uint16_t black=0x0000);
   bool streamGray2Frame(const uint8_t* packed,const uint16_t colors[4]);
   bool streamGray6Frame(const uint8_t* packed); // packed 6bpp, four pixels per three bytes
@@ -49,6 +51,14 @@ public:
 private:
   MonoDisplayDriver tft;
   GFXcanvas16* buffer=nullptr;
+  BootLogoAsset bootAsset;
+  uint16_t bootFrame=0;
+  uint32_t bootStarted=0;
+  bool drawBootFrame(uint16_t index);
+  void drawBuiltinBootLogo();
+  uint8_t themePreset_=ThemePresets::Default;
+  bool loadPalette(uint8_t preset);
+  void palette(uint8_t preset);
   bool inFrame=false;
   Adafruit_GFX& surface(){return inFrame && buffer?static_cast<Adafruit_GFX&>(*buffer):static_cast<Adafruit_GFX&>(tft);}
   static constexpr int OX=0, OY=0;

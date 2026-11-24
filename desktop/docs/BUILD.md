@@ -1,6 +1,8 @@
 # Сборка и тестирование MonoPod Desktop
 
-Текущая версия: **1.3.0**. Платформа: Windows 10/11 x64, .NET 8, Windows Forms.
+Текущая версия: **1.4.0**. Платформа Windows 10/11 x64, .NET 8 и Windows Forms.
+
+Для сборки оставьте в рабочей копии каталог firmware/assets/branding. Встроенные логотипы и тёмная тема Classic берутся из него. Если изменились встроенные шрифты прошивки, обновите ресурс Desktop командой python tools/build_factory_theme.py из desktop/.
 
 ## Что установить
 

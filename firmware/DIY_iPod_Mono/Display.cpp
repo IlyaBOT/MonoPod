@@ -12,7 +12,7 @@ Display display;
 Display::Display():tft(Config::PIN_TFT_CS,Config::PIN_TFT_DC,Config::PIN_TFT_RST){}
 void Display::begin(){
   tft.initR(INITR_BLACKTAB);tft.setRotation(Config::TFT_ROTATION);tft.setSPISpeed(Config::SPI_TFT_HZ);
-  palette(settings.data.contrast);clear();
+  palette(settings.data.themePreset);clear();
 #if MONOPOD_BOARD == MONOPOD_BOARD_ESP32_S3
   buffer=new GFXcanvas16(160,128);
   if(!buffer || !buffer->getBuffer()){
@@ -22,19 +22,32 @@ void Display::begin(){
 #endif
 }
 bool Display::reloadTheme(){
-  bool ok=theme.reload();palette(settings.data.contrast);return ok;
+  if(loadPalette(settings.data.themePreset))return true;
+  theme.unload();palette(ThemePresets::Default);return false;
 }
-bool Display::themeLoaded() const {return theme.active();}
-void Display::palette(uint8_t p){
-  if(theme.active()){bg=theme.color(0);fg=theme.color(1);hi=theme.color(2);low=theme.color(3);return;}
-  switch(p%4){
-  case 0:bg=0xffff;fg=0;hi=0;low=0x7bef;break;
-  case 1:bg=0xdefb;fg=0x1082;hi=0x2104;low=0x94b2;break;
-  case 2:bg=0xce59;fg=0x2104;hi=0x2945;low=0x8c71;break;
-  default:bg=0xbdf7;fg=0;hi=0x18a3;low=0x7390;break;
-  }
+bool Display::selectTheme(uint8_t preset){
+  if(!loadPalette(preset))return false;
+  settings.data.themePreset=preset;
+  settings.markDirty();
+  return true;
 }
-uint16_t Display::themed(uint8_t i,uint16_t fallback)const{return theme.active()?theme.color(i):fallback;}
+bool Display::loadPalette(uint8_t preset){
+  if(preset==ThemePresets::Custom){if(!theme.reload())return false;}
+  else if(preset==ThemePresets::ClassicDark){if(!theme.loadClassicDark())return false;}
+  else if(preset<=ThemePresets::ClassicLight)theme.unload();
+  else return false;
+  palette(preset);
+  return true;
+}
+void Display::palette(uint8_t preset){
+  themePreset_=preset;
+  bg=themed(0,0xffff);fg=themed(1,0);hi=themed(2,0);low=themed(3,0);
+}
+uint16_t Display::themed(uint8_t i,uint16_t fallback)const{
+  if(i>=12)return fallback;
+  if(theme.active())return theme.color(i);
+  return ThemePresets::colors[themePreset_<=ThemePresets::ClassicLight?themePreset_:ThemePresets::Default][i];
+}
 void Display::clear(){surface().fillRect(OX,OY,160,128,bg);}
 void Display::startFrame(){inFrame=(buffer && buffer->getBuffer());}
 void Display::endFrame(){
@@ -165,7 +178,7 @@ String Display::fittedTitle(const String& title, int width,bool small) const {
 void Display::header(const String& title,bool held,bool playbackActive,uint8_t wifiBars,bool nowPlaying,bool playbackPaused){
   surface().fillRect(OX,OY,160,20,bg);
   // On HOLD keep the Wi-Fi symbol in its original slot and show H beside it.
-  // Now Playing intentionally suppresses Wi-Fi, as on the classic iPod UI.
+  // Now Playing suppresses Wi-Fi while showing playback controls.
   if(held){
     if(!nowPlaying)wifiSignal(wifiBars);
     smallText(20,5,"H",fg,bg);
@@ -317,7 +330,7 @@ void Display::batteryIcon(){
 void Display::nowPlaying(const String& title,const String& artist,const String& album,bool paused,uint32_t trackNumber,uint32_t trackCount){
   surface().fillRect(OX,OY+20,160,108,bg);
   smallText(7,21,String(trackNumber)+" of "+String(trackCount),fg,bg);
-  // A dedicated 12px metadata face preserves the original iPod layout.
+  // The smaller font leaves more room for long track details.
   nowPlayingTitleMarquee(title,0);
   centerText(56,fittedTitle(artist,152,true),true);
   centerText(74,fittedTitle(album,152,true),true);
@@ -341,7 +354,7 @@ void Display::nowPlayingControls(uint8_t mode,uint8_t progress,uint8_t volume,ui
     }
   }else if(mode==1){
     surface().fillRect(OX+15,OY+99,129*constrain(percent,0,100)/100,4,themed(7,fg));
-    // Small / big speaker pictograms as on the iPod volume overlay.
+    // Small and large speakers mark the volume range.
     surface().fillRect(OX+10,OY+114,3,6,fg);
     surface().fillTriangle(OX+13,OY+113,OX+17,OY+110,OX+17,OY+123,fg);
     surface().fillRect(OX+140,OY+114,3,6,fg);
@@ -355,8 +368,60 @@ void Display::nowPlayingControls(uint8_t mode,uint8_t progress,uint8_t volume,ui
     smallText(154-w,112,right,fg,bg);
   }
 }
-// RGB565 boot asset: /MonoPod/boot.rgb565, 160*128*2 bytes, little-endian.
-void Display::bootLogo(){
+void Display::drawBuiltinBootLogo(){
+  const BuiltinBootLogo& logo=builtinBootLogos[ThemePresets::bootLogo(themePreset_)];
+  tft.fillRect(OX,OY,160,128,logo.background);
+  uint16_t row[128],color=0;
+  uint8_t left=0;
+  const uint8_t* run=logo.runs;
+  tft.startWrite();
+  tft.setAddrWindow(OX+16,OY,128,128);
+  for(uint16_t y=0;y<128;++y){
+    for(uint16_t x=0;x<128;++x){
+      if(!left){left=pgm_read_byte(run++);color=pgm_read_word(logo.colors+pgm_read_byte(run++));}
+      row[x]=color;
+      --left;
+    }
+    tft.writePixels(row,128);
+  }
+  tft.endWrite();
+}
+
+bool Display::drawBootFrame(uint16_t index){
+  auto* pixels=buffer?buffer->getBuffer():nullptr;
+  const bool temporary=!pixels;
+  if(temporary)pixels=(uint16_t*)malloc(BootLogoAsset::PixelBytes);
+  const bool ok=bootAsset.frame(index,pixels);
+  if(ok)tft.drawRGBBitmap(OX,OY,pixels,BootLogoAsset::Width,BootLogoAsset::Height);
+  if(temporary)free(pixels);
+  return ok;
+}
+
+bool Display::bootLogoTick(){
+  if(bootAsset.frameCount()<2)return false;
+  const uint32_t elapsed=millis()-bootStarted;
+  uint16_t next=bootFrame;
+  while(next+1<bootAsset.frameCount()&&elapsed>=bootAsset.endTime(next))++next;
+  if(next!=bootFrame){
+    if(!drawBootFrame(next)){bootAsset.close();return false;}
+    bootFrame=next;
+  }
+  if(bootFrame+1==bootAsset.frameCount()){bootAsset.close();return false;}
+  return true;
+}
+
+void Display::bootLogo(bool hasCard){
+  if(hasCard && bootAsset.open(BootLogoAsset::Path)){
+    if(drawBootFrame(0)){
+      bootFrame=0;
+      bootStarted=millis();
+      if(bootAsset.frameCount()==1)bootAsset.close();
+      return;
+    }
+    bootAsset.close();
+  }
+  if(!hasCard){drawBuiltinBootLogo();return;}
+  // Older cards can still use the original raw RGB565 file.
   tft.fillRect(OX,OY,160,128,0x0000);
   File f=SD.open("/MonoPod/boot.rgb565",FILE_READ);
   if(f && (f.size()==160UL*128UL*2UL || f.size()==128UL*128UL*2UL)){
@@ -375,8 +440,7 @@ void Display::bootLogo(){
     tft.fillRect(OX,OY,160,128,0x0000); // partial asset: fall back to builtin
   }
   if(f)f.close();
-  // Old iPod-style white silhouette on black; a theme RGB565 image overrides it.
-  tft.drawBitmap(OX+(160-appleBootW)/2,OY+(128-appleBootH)/2,appleBootBitmap,appleBootW,appleBootH,0xffff);
+  drawBuiltinBootLogo();
 }
 bool Display::streamMonoFrame(const uint8_t* bits,uint16_t white,uint16_t black){
   if(!bits)return false;

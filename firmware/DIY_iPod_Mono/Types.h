@@ -1,13 +1,15 @@
 #pragma once
 #include <Arduino.h>
 #include "Config.h"
+#include "DeviceName.h"
+#include "ThemePresets.h"
 enum class Key : uint8_t { None, Up, Down, Menu, Select, SelectLong, Previous, Next, PlayPause, RemotePlay, RemotePause, HoldChanged };
 enum class Page : uint8_t { Home, Music, Playlists, Artists, Albums, Genres, Songs,
    Folders, Category, NowPlaying, Settings, Backlight, BacklightTimer, ResetAllSettings, Clicker, FontSmoothing, Extras, Clock, ClockFormat, UsbMode, SleepTimer, About, BadApple, WiFi, WiFiNetworks, WiFiPassword,
 #if FEATURE_BLUETOOTH
    Bluetooth, BluetoothPaired, BluetoothScan, BluetoothPairConfirm, BluetoothPin, BluetoothDelete,
 #endif
-   Storage, StorageEject, StorageFormat1, StorageFormat2, DeleteTrackConfirm };
+   Storage, StorageEject, StorageFormat1, StorageFormat2, DeleteTrackConfirm, Themes };
 enum class Category : uint8_t { Artist, Album, Genre, Folder, Playlist };
 enum class RepeatMode : uint8_t { Off=0, One=1, All=2 };
 enum class UsbMode : uint8_t { MassStorage=0, ITunes=1 };
@@ -37,5 +39,6 @@ struct SettingsState {
   ClickerMode clicker = ClickerMode::Buzzer;
   bool fontSmoothing = false; // default: crisp 1-bit rasterization
   UsbMode usbMode = UsbMode::MassStorage;
-  uint8_t contrast = 2;    // monochrome palette; not TFT physical contrast
+  uint8_t themePreset = ThemePresets::Default;
+  String deviceName = DeviceName::Default;
 };

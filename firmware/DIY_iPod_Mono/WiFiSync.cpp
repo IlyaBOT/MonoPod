@@ -217,7 +217,14 @@ void WiFiSyncService::routes(){
  server.on("/api/fs/upload",HTTP_POST,[this](){finished();},[this](){upload();});
  server.on("/api/theme",HTTP_POST,[this](){finished();},[this](){upload();});
  server.on("/api/smoothing",HTTP_POST,[this](){if(!allowed())return;if(!server.hasArg("enabled")){server.send(400,"text/plain","Missing enabled");return;}settings.data.fontSmoothing=server.arg("enabled")=="1";settings.markDirty();result(true);});
- server.on("/api/theme/reset",HTTP_POST,[this](){if(!allowed())return;if(busy()){server.send(409,"text/plain","TRANSFER_ACTIVE");return;}if(SD.exists("/MonoPod/theme.mpt")&&!SD.remove("/MonoPod/theme.mpt")){server.send(500,"text/plain","DELETE_FAILED");return;}theme.unload();display.palette(settings.data.contrast);result(true);});
+ server.on("/api/theme/reset",HTTP_POST,[this](){if(!allowed())return;if(busy()){server.send(409,"text/plain","TRANSFER_ACTIVE");return;}if(SD.exists("/MonoPod/theme.mpt")&&!SD.remove("/MonoPod/theme.mpt")){server.send(500,"text/plain","DELETE_FAILED");return;}if(settings.data.themePreset==ThemePresets::Custom)display.selectTheme(ThemePresets::Default);result(true);});
+ server.on("/api/name",HTTP_POST,[this](){
+  if(!allowed())return;
+  if(!server.hasArg("name")||!settings.setDeviceName(server.arg("name"))){
+   server.send(400,"text/plain","INVALID_NAME");return;
+  }
+  ui.redraw();result(true);
+ });
  server.on("/api/scan",HTTP_POST,[this](){if(!allowed())return;if(busy()){server.send(409,"text/plain","TRANSFER_ACTIVE");return;}media.rescan(true);if(media.dirty())server.send(500,"text/plain","DB_WRITE_FAILED");else result(true);});
  server.on("/api/sync/end",HTTP_POST,[this](){if(!allowed())return;if(busy()){server.send(409,"text/plain","TRANSFER_ACTIVE");return;}server.send(200,"application/json","{\"ok\":true}");stopRequested=true;});
  server.on("/api/clock",HTTP_POST,[this](){

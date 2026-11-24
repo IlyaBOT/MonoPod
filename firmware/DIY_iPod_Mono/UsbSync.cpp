@@ -25,6 +25,12 @@ void UsbSyncService::command(const String& cmd){
  if(cmd=="MPOD1 SYNC START"){if(!media.sdOK()){reply("ERR NO_SD");return;}reply(syncMode.enter(SyncTransport::UsbCdc)?"OK SYNC_STARTED":"ERR SYNC_BUSY");return;}
  if(cmd=="MPOD1 SYNC END"){if(sending||SyncFiles::busy()){reply("ERR TRANSFER_ACTIVE");return;}if(!syncMode.is(SyncTransport::UsbCdc)){reply("ERR NO_USB_SYNC");return;}media.rescan(true);syncMode.leave(SyncTransport::UsbCdc);ui.begin();reply("OK SYNC_ENDED");return;}
  if(!SyncFiles::gate(SyncTransport::UsbCdc)){reply("ERR "+SyncFiles::error);return;}
+ if(cmd.startsWith("MPOD1 X NAME ")){
+  const String encoded=cmd.substring(13);
+  const String name=encoded=="-"?String():SyncFiles::fromHex(encoded);
+  if((encoded!="-" && name.isEmpty())||!settings.setDeviceName(name)){reply("ERR INVALID_NAME");return;}
+  ui.redraw();reply("OK NAME_SET");return;
+ }
  if(cmd.startsWith("MPOD1 X CLOCK ")){
   int p=14;String epochText=token(cmd,p),tzText=token(cmd,p),ntpText=token(cmd,p),serverText=token(cmd,p);
   uint32_t epoch=0,enabled=0;

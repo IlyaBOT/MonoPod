@@ -24,6 +24,7 @@ public static class WireJson
 public sealed record DeviceInfo
 {
     public string DeviceGuid { get; init; } = "";
+    public string DeviceName { get; init; } = MonoPod.Core.DeviceName.Default;
     public string Firmware { get; init; } = "Unknown";
     public int Protocol { get; init; }
     public bool SdReady { get; init; }
@@ -67,7 +68,12 @@ public sealed record TransferProgress(string FileName, long Completed, long Tota
 public sealed class DeviceException(string message) : IOException(Friendly(message))
 {
     // Preserve the wire code for recovery decisions; Message remains user-readable.
-    public string Code { get; } = message.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+    public string Code { get; } = ParseCode(message);
+    static string ParseCode(string message)
+    {
+        int body = message.StartsWith("HTTP ", StringComparison.Ordinal) ? message.IndexOf(':') + 1 : 0;
+        return message[body..].Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "";
+    }
     static string Friendly(string message)
     {
         (string Code, string Explanation)[] errors = [("NO_SD", "No mounted microSD card. Check the card on the player."), ("SYNC_REQUIRED", "Start Sync Mode before accessing microSD."), ("SYNC_BUSY", "Another transport owns microSD. Finish its Sync session first."), ("TRANSFER_ACTIVE", "A file operation is still active. Wait for it to finish."), ("ALREADY_EXISTS", "The destination already exists. Choose Replace or Skip."), ("NOT_FOUND", "The requested file or directory was not found."), ("NO_SPACE", "There is not enough free space to keep the old file and upload the new file."), ("DIRECTORY_NOT_EMPTY", "The folder is not empty. Delete its contents explicitly first."), ("PROTECTED_PATH", "This path belongs to a protected system area."), ("PROTECTED_ROOT", "This root folder cannot be deleted or renamed."), ("INVALID_PATH", "The microSD path is invalid or exceeds the filename limits."), ("INVALID_THEME_OR_CRC", "The device rejected the theme format, size or CRC32."), ("CRC_MISMATCH", "The transfer failed CRC32 verification. Retry the file."), ("RECOVERY_PENDING", "An earlier replacement needs recovery. Keep the backup and reconnect the player."), ("THEME_ACTIVATION_FAILED", "The device could not activate the theme; check its available memory."), ("SD_WRITE", "The device could not write to microSD."), ("SD_READ", "The device could not read microSD.")];

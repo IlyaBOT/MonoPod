@@ -1,9 +1,9 @@
-/* MonoPod: community implementation inspired by the 2004 monochrome iPod UI.
- * Not Apple's firmware; no Apple ROM, trademarks, artwork or iAP implementation.
+/* MonoPod: portable music player firmware.
  * Requires Arduino ESP32 core v3.x, Adafruit GFX, Adafruit ST7735,
  * ESP8266Audio. Optionally ESP32-A2DP for FEATURE_BLUETOOTH=1.
  */
 #include "Config.h"
+#include "FirmwareVersion.h"
 #include "Settings.h"
 #include "Library.h"
 #include "Input.h"
@@ -70,8 +70,8 @@ void setup(){
   MONOPOD_LOG.println("Boot: TFT and splash");
   display.begin();
   if(!sdMounted)MONOPOD_LOG.println("SD: "+media.lastError());
-  else display.reloadTheme(); // theme and custom bootlogo need an already mounted card
-  display.bootLogo(); // built-in square or /MonoPod/boot.rgb565
+  if(sdMounted || settings.data.themePreset!=ThemePresets::Custom)display.reloadTheme();
+  display.bootLogo(sdMounted);
   const uint32_t bootLogoShownAt=millis();
   backlight.wake();
   // Start Wi-Fi immediately: lwIP connects concurrently with the SD scan.
@@ -79,13 +79,12 @@ void setup(){
   clockService.begin();
   wifiNetworks.begin();
   clockService.loop();
-  // Let the short LEDC fade finish before the main-thread SD scan blocks loop().
-  // Wi-Fi STA is already joining asynchronously while this runs.
+  // Finish the splash animation before the synchronous library scan.
   const uint32_t fadeStarted=millis();
-  while((uint32_t)(millis()-fadeStarted)<Config::TFT_BL_FADE_ON_MS+10u){
+  while(display.bootLogoTick() || (uint32_t)(millis()-fadeStarted)<Config::TFT_BL_FADE_ON_MS+10u){
     backlight.loop();
     wifiNetworks.tick();clockService.loop();
-    delay(10);
+    delay(5);
   }
   MONOPOD_LOG.println("Boot: library scan behind visible splash / STA join asynchronous");
   if(sdMounted){

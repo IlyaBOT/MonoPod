@@ -1,6 +1,8 @@
 #include "SyncFiles.h"
+#include "FirmwareVersion.h"
 #include "Library.h"
 #include "Theme.h"
+#include "BootLogoAsset.h"
 #include "Display.h"
 #include "Settings.h"
 #include "ClockService.h"
@@ -76,6 +78,7 @@ bool canonical(const String& in,String& out,bool theme){
   if(out.length()>1)out+='/';out+=part;
  }
  String low=out;low.toLowerCase();
+ if(low=="/monopod/bootlogo.mpb"){out=BootLogoAsset::Path;return true;}
  // Explicit user media asset; permit generic USB/Wi-Fi file upload and download.
  // Keep theme.mpt and other /MonoPod private files behind their own APIs.
  if(low=="/monopod" || low=="/monopod/badapple.bav")return true;
@@ -96,7 +99,7 @@ String info(){
  formats+=",\".aac\"";
 #endif
  formats+="]";
- return "{\"firmware\":\"" MONOPOD_FIRMWARE_VERSION "\",\"protocol\":4,\"sd_ready\":"+String(media.sdOK()?"true":"false")+",\"total_bytes\":"+number(total)+",\"free_bytes\":"+number(total>=used?total-used:0)+",\"tracks\":"+String((unsigned)media.size())+",\"sync_mode\":"+quote(mode)+",\"ip\":"+quote(WiFi.status()==WL_CONNECTED?WiFi.localIP().toString():WiFi.softAPIP().toString())+",\"font_smoothing\":"+String(settings.data.fontSmoothing?"true":"false")+",\"ntp_enabled\":"+String(clockService.ntpEnabled()?"true":"false")+",\"ntp_server\":"+quote(clockService.ntpServer())+",\"timezone\":"+quote(clockService.timezone())+",\"clock_unix\":"+number(clockService.valid()?(uint64_t)time(nullptr):0)+",\"audio_formats\":"+formats+",\"capabilities\":[\"clock_sync\",\"ntp\",\"ntp_server\",\"list\",\"stat\",\"read\",\"fs_upload\",\"upload\",\"delete\",\"mkdir\",\"rename\",\"theme\",\"theme_get\",\"scan\",\"metadata_ranges\",\"smoothing\",\"sync_end\",\"ota_update_v1\",\"library_db_v1\",\"library_refresh\"]}";
+ return "{\"firmware\":\"" MONOPOD_FIRMWARE_VERSION "\",\"protocol\":4,\"sd_ready\":"+String(media.sdOK()?"true":"false")+",\"total_bytes\":"+number(total)+",\"free_bytes\":"+number(total>=used?total-used:0)+",\"tracks\":"+String((unsigned)media.size())+",\"sync_mode\":"+quote(mode)+",\"device_name\":"+quote(settings.data.deviceName)+",\"ip\":"+quote(WiFi.status()==WL_CONNECTED?WiFi.localIP().toString():WiFi.softAPIP().toString())+",\"font_smoothing\":"+String(settings.data.fontSmoothing?"true":"false")+",\"ntp_enabled\":"+String(clockService.ntpEnabled()?"true":"false")+",\"ntp_server\":"+quote(clockService.ntpServer())+",\"timezone\":"+quote(clockService.timezone())+",\"clock_unix\":"+number(clockService.valid()?(uint64_t)time(nullptr):0)+",\"audio_formats\":"+formats+",\"capabilities\":[\"clock_sync\",\"ntp\",\"ntp_server\",\"list\",\"stat\",\"read\",\"fs_upload\",\"upload\",\"delete\",\"mkdir\",\"rename\",\"theme\",\"theme_get\",\"scan\",\"metadata_ranges\",\"smoothing\",\"sync_end\",\"ota_update_v1\",\"library_db_v1\",\"library_refresh\",\"bootlogo_v1\",\"device_name\"]}";
 }
 String stat(const String& path,SyncTransport who){String p;if(!gate(who)||!canonical(path,p,path=="/MonoPod/theme.mpt"))return "";File f=SD.open(p.c_str());if(!f){fail("NOT_FOUND");return "";}String result=entry(f,p);f.close();return result;}
 String list(const String& path,uint32_t offset,uint16_t limit,SyncTransport who){
@@ -123,12 +126,12 @@ void recover(){
 }
 bool begin(const String& path,uint32_t size,uint32_t crc,bool replace,bool theme,SyncTransport who){
  if(!gate(who))return false;if(active)return fail("TRANSFER_ACTIVE");String p;if(!canonical(path,p,theme))return false;
- if(theme && p!="/MonoPod/theme.mpt")return fail("INVALID_THEME_PATH");if(p=="/"||size>1073741824UL|| (theme&&size>ThemeManager::MAX_BYTES+44))return fail("INVALID_SIZE");
+ if(theme && p!="/MonoPod/theme.mpt")return fail("INVALID_THEME_PATH");if(p=="/"||size>1073741824UL|| (theme&&size>ThemeManager::MAX_BYTES+44)||(p==BootLogoAsset::Path&&size>BootLogoAsset::MaxBytes))return fail("INVALID_SIZE");
  recover();if(SD.exists(BACKUP)||SD.exists(JOURNAL))return fail("RECOVERY_PENDING");
  if(SD.exists(p.c_str())){File f=SD.open(p.c_str());bool dir=f&&f.isDirectory();if(f)f.close();if(dir)return fail("IS_DIRECTORY");if(!replace)return fail("ALREADY_EXISTS");}
  uint64_t total=media.totalBytes(),used=media.usedBytes();if(total<used||total-used<(uint64_t)size+4096)return fail("NO_SPACE");
  int slash=p.lastIndexOf('/');String parent=slash>0?p.substring(0,slash):"/";
- if(theme && !SD.exists("/MonoPod"))SD.mkdir("/MonoPod");
+ if((theme||p==BootLogoAsset::Path) && !SD.exists("/MonoPod"))SD.mkdir("/MonoPod");
  if(!SD.exists(parent.c_str()))return fail("PARENT_NOT_FOUND");
  SD.remove(PART);output=SD.open(PART,FILE_WRITE);if(!output)return fail("OPEN_FAILED");
  target=p;expected=size;checksum=crc;received=0;runningCRC=~0u;active=true;isTheme=theme;lastWrite=millis();
@@ -162,12 +165,17 @@ bool commit(){
  File verified=SD.open(PART,FILE_READ);bool validSize=verified && verified.size()==received;if(verified)verified.close();if(!validSize){abort();return fail("SD_SIZE_MISMATCH");}
  if(received!=expected || ~runningCRC!=checksum){abort();return fail("SIZE_OR_CRC_MISMATCH");}
  if(isTheme&&!ThemeManager::validate(PART)){abort();return fail("INVALID_THEME_OR_CRC");}
+ if(target==BootLogoAsset::Path){
+  BootLogoAsset asset;
+  if(!asset.open(PART)){abort();return fail("INVALID_BOOT_LOGO");}
+  asset.close();
+ }
  String dest=target;bool old=SD.exists(dest.c_str()),installTheme=isTheme;
  File j=SD.open(JOURNAL,FILE_WRITE);if(!j){abort();return fail("JOURNAL_WRITE");}j.println(dest);j.flush();j.close();
  if(old&&!SD.rename(dest.c_str(),BACKUP)){SD.remove(JOURNAL);abort();return fail("BACKUP_RENAME");}
  if(!SD.rename(PART,dest.c_str())){if(old)SD.rename(BACKUP,dest.c_str());if(!SD.exists(BACKUP))SD.remove(JOURNAL);abort();return fail("COMMIT_FAILED");}
  active=false;target="";media.markDirty(dest,checksum);
- if(installTheme&&!display.reloadTheme()){
+ if(installTheme&&!display.selectTheme(ThemePresets::Custom)){
   SD.remove(dest.c_str());if(old)SD.rename(BACKUP,dest.c_str());display.reloadTheme();if(!SD.exists(BACKUP))SD.remove(JOURNAL);return fail("THEME_ACTIVATION_FAILED");
  }
  if(old&&!SD.remove(BACKUP))return fail("BACKUP_CLEANUP_PENDING");

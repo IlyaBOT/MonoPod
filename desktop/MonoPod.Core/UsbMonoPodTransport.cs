@@ -2,7 +2,7 @@ using System.Text;
 using System.Diagnostics;
 
 namespace MonoPod.Core;
-public sealed partial class UsbMonoPodTransport : IMonoPodTransport, IClockTransport
+public sealed partial class UsbMonoPodTransport : IMonoPodTransport, IClockTransport, IDeviceNameTransport
 {
     readonly Func<ISerialLink> factory;
     readonly TimeSpan responseTimeout;
@@ -499,6 +499,15 @@ public sealed partial class UsbMonoPodTransport : IMonoPodTransport, IClockTrans
         string hex = Convert.ToHexString(Encoding.ASCII.GetBytes(clock.Timezone));
         string server = info.Supports("ntp_server") ? " " + Convert.ToHexString(Encoding.ASCII.GetBytes(clock.NtpServer)) : "";
         Ok(X($"CLOCK {clock.UnixSeconds} {hex} {(clock.NtpEnabled ? 1 : 0)}{server}", c), "OK CLOCK_SET");
+        return true;
+    }, ct);
+
+    public Task SetDeviceNameAsync(string name, CancellationToken ct) => Run(c =>
+    {
+        if (!info.Supports("device_name")) throw new NotSupportedException("This firmware does not support editing the device name.");
+        name = DeviceName.Normalize(name);
+        string hex = name.Length == 0 ? "-" : Convert.ToHexString(Encoding.UTF8.GetBytes(name));
+        Ok(X("NAME " + hex, c), "OK NAME_SET");
         return true;
     }, ct);
 

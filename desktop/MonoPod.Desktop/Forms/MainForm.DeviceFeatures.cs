@@ -11,6 +11,9 @@ public sealed partial class MainForm
     readonly TextBox ntpServer = new() { Width = 320, MaxLength = 253 };
     readonly ComboBox timeZone = new() { Width = 720, DropDownStyle = ComboBoxStyle.DropDownList };
     readonly Button clockSyncButton = new() { Text = "Apply clock settings and synchronize now", AutoSize = true };
+    readonly TextBox deviceNameBox = new() { Width = 200, MaxLength = DeviceName.MaxCharacters * 2, PlaceholderText = DeviceName.Default };
+    readonly Button applyDeviceName = new() { Text = "Apply name", AutoSize = true };
+    string? reportedDeviceName;
     readonly Label clockInfo = new() { AutoSize = false, Width = 820, Height = 44, AutoEllipsis = true };
     readonly Label firmwareInfo = new() { AutoSize = false, Width = 820, Height = 50, AutoEllipsis = true,
         Text = "Firmware update: choose Device → Firmware Update while connected over Wi-Fi Sync." };
@@ -45,7 +48,11 @@ public sealed partial class MainForm
         };
         ntpServer.TextChanged += (_, _) => { prefs.NtpServer = ntpServer.Text.Trim(); prefs.Save(); };
         clockSyncButton.Click += (_, _) => _ = Run("Synchronizing device time", ct => SyncDeviceClock(ct));
+        applyDeviceName.Click += (_, _) => _ = Run("Saving device name", SetDeviceName);
+        var nameRow = new FlowLayoutPanel { AutoSize = true };
+        nameRow.Controls.AddRange([deviceNameBox, applyDeviceName]);
         panel.Controls.AddRange([
+            new Label { Text = "Device name (up to 12 characters)", AutoSize = true }, nameRow,
             autoLibrary, autoClock, autoNtp,
             new Label { Text = "NTP server (default: pool.ntp.org)", AutoSize = true }, ntpServer,
             manualZone, timeZone,
@@ -55,6 +62,29 @@ public sealed partial class MainForm
                 Text = "Apply saves NTP and timezone on MonoPod. NTP then works without Desktop in a connected Wi-Fi network.\r\nAutomatic connection actions are off by default. Wi-Fi access-point mode alone has no Internet NTP." }
         ]);
         return panel;
+    }
+
+    void ShowDeviceName()
+    {
+        string? current = device?.DeviceName;
+        if (reportedDeviceName == current)
+            return;
+        reportedDeviceName = current;
+        deviceNameBox.Text = current ?? "";
+        themeEditor.SetDeviceName(string.IsNullOrWhiteSpace(current) ? DeviceName.Default : current);
+    }
+
+    async Task SetDeviceName(CancellationToken ct)
+    {
+        Require();
+        if (transport is not IDeviceNameTransport names || device?.Supports("device_name") != true)
+            throw new NotSupportedException("This firmware does not support editing the device name.");
+        string name = DeviceName.Normalize(deviceNameBox.Text);
+        await EnsureSync(ct);
+        await names.SetDeviceNameAsync(name, ct);
+        device = await transport.GetDeviceInfoAsync(ct);
+        ShowInfo();
+        deviceNameBox.Text = device.DeviceName;
     }
 
     void ShowClockInfo()

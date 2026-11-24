@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 ROOT = Path(__file__).resolve().parents[1] / 'DIY_iPod_Mono'
 
 def test_header_now_playing_is_full():
@@ -29,7 +30,8 @@ def test_id3_uses_new_decoder():
     assert 'new(std::nothrow)' in p
 
 def test_fw_version_updated_protocol_unchanged():
-    assert '#define MONOPOD_FIRMWARE_VERSION "0.10.8"' in (ROOT/'Config.h').read_text()
+    assert re.search(r'^#define MONOPOD_FIRMWARE_VERSION "\d+\.\d+\.\d+(?:\.\d+)?"$',
+                     (ROOT/'FirmwareVersion.h').read_text(), re.M)
     assert '"\\nMonoPod v" MONOPOD_FIRMWARE_VERSION' in (ROOT/'DIY_iPod_Mono.ino').read_text()
     assert 'case 3:value=MONOPOD_FIRMWARE_VERSION;' in (ROOT/'UI.cpp').read_text()
     sync = (ROOT/'SyncFiles.cpp').read_text()

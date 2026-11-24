@@ -9,12 +9,20 @@ public sealed class ThemeProfile
     public int SmallSize { get; set; } = 11;
     public bool Smoothing { get; set; }
     public ushort[] Colors { get; set; } = new ThemeDocument().Colors;
+    public int Preset { get; set; } = -1;
 }
 
 public static class ThemeRasterizer
 {
     public static ThemeDocument Create(ThemeProfile profile)
     {
+        if (ThemePresets.IsValid(profile.Preset))
+        {
+            var preset = ThemePresets.LoadDocument(profile.Preset);
+            preset.Colors = (ushort[])profile.Colors.Clone();
+            return preset;
+        }
+
         using var collection = new PrivateFontCollection();
         if (!string.IsNullOrWhiteSpace(profile.FontPath))
             collection.AddFontFile(profile.FontPath);
@@ -90,7 +98,7 @@ public static class ThemeRasterizer
         return (ushort)((r << 11) | (g << 5) | b);
     }
 
-    public static Bitmap Preview(ThemeDocument doc, bool smooth, int screen)
+    public static Bitmap Preview(ThemeDocument doc, bool smooth, int screen, string deviceName = DeviceName.Default)
     {
         var bitmap = new Bitmap(160, 128);
         var c = doc.Colors;
@@ -168,9 +176,24 @@ public static class ThemeRasterizer
             return bitmap;
         }
 
-        string title = screen == 0 ? "iPod" : screen == 1 ? "Settings" : "Now Playing";
-        int titleWidth = title.Sum(ch => doc.Main.FirstOrDefault(a => a.Codepoint == ch)?.Advance ?? 0);
-        Text((160 - titleWidth) / 2, 3, title, 8);
+        string title = screen == 0 ? deviceName : screen == 1 ? "Settings" : "Now Playing";
+        int Width(string value, List<ThemeGlyph> glyphs) => value.EnumerateRunes().Sum(rune =>
+            glyphs.FirstOrDefault(glyph => glyph.Codepoint == rune.Value)?.Advance ??
+            glyphs.FirstOrDefault(glyph => glyph.Codepoint == '?')?.Advance ?? 0);
+        bool compact = Width(title, doc.Main) > 100;
+        var headerGlyphs = compact ? doc.Small : doc.Main;
+        if (Width(title, headerGlyphs) > 100)
+        {
+            string prefix = "";
+            foreach (var rune in title.EnumerateRunes())
+            {
+                if (Width(prefix + rune + "...", headerGlyphs) > 100)
+                    break;
+                prefix += rune;
+            }
+            title = prefix + "...";
+        }
+        Text((160 - Width(title, headerGlyphs)) / 2, compact ? 4 : 3, title, 8, compact);
         Line(136, 6, 18, 8, 9);
         Fill(155, 9, 2, 3, 9);
         Fill(138, 8, 10, 5, 9);

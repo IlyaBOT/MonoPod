@@ -1,4 +1,5 @@
 #include "UI.h"
+#include "FirmwareVersion.h"
 #include "Config.h"
 #include "Display.h"
 #include "Backlight.h"
@@ -60,7 +61,7 @@ bool PlayerUI::listPage()const{
   switch(page){
   case Page::Home:case Page::Music:case Page::Playlists:case Page::Artists:
   case Page::Albums:case Page::Genres:case Page::Songs:case Page::Folders:
-  case Page::Category:case Page::Extras:case Page::Settings:case Page::Backlight:case Page::Clicker:case Page::FontSmoothing:
+  case Page::Category:case Page::Extras:case Page::Settings:case Page::Backlight:case Page::Clicker:case Page::FontSmoothing:case Page::Themes:
   case Page::SleepTimer:case Page::WiFi:case Page::WiFiNetworks:case Page::Storage:
   case Page::BacklightTimer:case Page::UsbMode:case Page::ClockFormat:case Page::ResetAllSettings:case Page::About:return true;
 #if FEATURE_BLUETOOTH
@@ -71,7 +72,9 @@ bool PlayerUI::listPage()const{
 }
 String PlayerUI::title()const{
   switch(page){
-  case Page::Home:return "iPod";case Page::Music:return "Music";
+  case Page::Home:return display.fittedTitle(settings.data.deviceName,100,true);
+  case Page::Music:return "Music";
+  case Page::Themes:return "Themes";
   case Page::Artists:return "Artists";case Page::Albums:return "Albums";
   case Page::Genres:return "Genres";case Page::Folders:return "Folders";
   case Page::Songs:return "Songs";case Page::Category:return filter;
@@ -93,7 +96,7 @@ String PlayerUI::title()const{
   case Page::StorageFormat2:return "microSD";
   case Page::DeleteTrackConfirm:return "Delete Song";
   }
-  return "iPod";
+  return DeviceName::Default;
 }
 void PlayerUI::build(){
   items.clear();songIndices.clear();
@@ -160,6 +163,12 @@ void PlayerUI::build(){
       ClickerMode m=(ClickerMode)i;if(!feedback.available(m))continue;
       add(String(settings.data.clicker==m?"> ":"  ")+feedback.modeName(m),i,false);
     }break;
+  case Page::Themes:
+    for(uint8_t i=0;i<=ThemePresets::Custom;++i){
+      if(i==ThemePresets::Custom && (!media.sdOK()||!SD.exists("/MonoPod/theme.mpt")))continue;
+      add(String(display.activePreset()==i?"> ":"  ")+ThemePresets::names[i],i,false);
+    }
+    break;
   case Page::Extras:
     add("Clock",0);add("Sleep Timer",1);add("About",2);
 #if !EXCLUDE_BAD_APPLE_EASTEREGG
@@ -175,7 +184,7 @@ void PlayerUI::build(){
     add(String("Repeat: ")+(settings.data.repeat==RepeatMode::Off?"Off":settings.data.repeat==RepeatMode::One?"One":"All"),1,false);
     add("Backlight Timer",12);
     add("Clicker",6);
-    add("Contrast",4,false);
+    add("Themes",4);
     add("Brightness",3);
     add("Font Smoothing",5);
     add(String("Time Format: ")+(clockService.use24Hour()?"24-Hour":"12-Hour"),14);
@@ -317,7 +326,7 @@ void PlayerUI::open(){
       player.setVolume(settings.data.volume);
       feedback.setMode(settings.data.clicker);
       backlight.setBrightness(settings.data.backlightBrightness);
-      display.palette(settings.data.contrast);
+      display.reloadTheme();
       showMessage("Settings reset");
     }
     back();return;
@@ -325,6 +334,12 @@ void PlayerUI::open(){
   if(page==Page::Clicker){
     if(selected>=0&&selected<(int)items.size())feedback.setMode((ClickerMode)items[selected].id);
     back();return;
+  }
+  if(page==Page::Themes){
+    if(selected>=0 && selected<(int)items.size() && !display.selectTheme((uint8_t)items[selected].id))
+      showMessage("Theme unavailable");
+    else back();
+    return;
   }
   if(page==Page::WiFi){
     switch(selected){
@@ -412,8 +427,7 @@ void PlayerUI::open(){
     case 3:navigate(Page::Backlight);return;
     case 12:navigate(Page::BacklightTimer);return;
     case 13:navigate(Page::ResetAllSettings);return;
-    case 4:settings.data.contrast=(settings.data.contrast+1)%4;
-      settings.markDirty();display.palette(settings.data.contrast);break;
+    case 4:navigate(Page::Themes);return;
     case 5:navigate(Page::FontSmoothing);return;
     case 6:navigate(Page::Clicker);return;
     case 7:navigate(Page::WiFi);return;
@@ -969,7 +983,8 @@ void PlayerUI::loop(){
   // their original text and ellipsis immediately when selection changes.
   if(!blank && !dirty){
     const uint32_t now=millis();
-    const String heading=title();
+    const String heading=((page==Page::Home||page==Page::NowPlaying)&&clockService.valid())
+      ?clockService.shortTime():title();
     if(heading!=marqueeTitle){marqueeTitle=heading;nowTitleSince=now;lastTitleFrame=UINT32_MAX;}
     bool compact=display.textWidth(heading,false)>100;
     if(compact && display.textWidth(heading,true)>100){

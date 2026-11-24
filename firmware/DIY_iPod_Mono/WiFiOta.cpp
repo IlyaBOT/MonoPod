@@ -1,4 +1,5 @@
 #include "WiFiOta.h"
+#include "FirmwareVersion.h"
 #if FEATURE_WIFI_SYNC
 #include "IpodIdentity.h"
 #include "PowerGuard.h"

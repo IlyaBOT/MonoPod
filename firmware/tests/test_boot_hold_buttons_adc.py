@@ -11,11 +11,12 @@ def test_hold_does_not_mask_wifi():
 def test_boot_logo_scans_after_splash_and_wifi_starts_early():
     ino=(R/"DIY_iPod_Mono.ino").read_text()
     assert ino.index("media.begin(false)") < ino.index("display.begin()")
-    assert ino.index("display.bootLogo()") < ino.index("media.rescan()")
+    assert ino.index("display.bootLogo(sdMounted)") < ino.index("media.rescan()")
+    assert ino.index("display.bootLogoTick()") < ino.index("media.rescan()")
     assert ino.index("wifiNetworks.begin()") < ino.index("media.rescan()")
     assert ino.index("clockService.begin()") < ino.index("wifiNetworks.begin()")
     assert "BOOT_LOGO_MIN_MS = 1850UL" in (R/"Config.h").read_text()
-    assert "appleBootW=52,appleBootH=52" in (R/"BootLogoBitmap.h").read_text()
+    assert "builtinBootLogos[]" in (R/"BootLogoBitmap.h").read_text()
 
 def test_adc_invalid_voltage_is_not_reported_as_charging():
     batt=(R/"Battery.cpp").read_text()
