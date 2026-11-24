@@ -30,7 +30,7 @@ void PlayerUI::notify(const String& msg){blank=false;lastTouch=millis();backligh
 void PlayerUI::navigate(Page next){
   history.push_back({page,selected,scroll,activeCategory,filter});
   if(page==Page::WiFiNetworks && next!=Page::WiFiNetworks)wifiNetworks.leave();
-  page=next;selected=0;scroll=0;selectedSince=nowTitleSince=millis();marqueeSelection=-1;marqueeTitle="";lastMarqueeFrame=lastTitleFrame=UINT32_MAX;brightnessEditing=false;nowOverlay=NowOverlay::Progress;seekPreview=-1;seekPreviewSeconds=0;lastSeekCommittedSeconds=UINT32_MAX;wheelBurst=0;lastWheelTurnAt=0;lastNowTime=UINT32_MAX;lastNowTrack=-1;
+  page=next;selected=0;scroll=0;selectedSince=nowTitleSince=millis();marqueeSelection=-1;marqueeTitle="";lastMarqueeFrame=lastTitleFrame=UINT32_MAX;brightnessEditing=false;nowOverlay=NowOverlay::Progress;wheelBurst=0;lastWheelTurnAt=0;lastNowTime=UINT32_MAX;lastNowTrack=-1;
   if(page==Page::WiFiNetworks)wifiNetworks.enter();
 #if FEATURE_BLUETOOTH
   if(page==Page::Bluetooth){BluetoothAudioOutput::ensureStarted();}
@@ -251,20 +251,29 @@ void PlayerUI::wifiConnect(){
   wifiNetworks.connect(wifiSSID,wifiPassword);
   wifiPassword="";back();
 }
+void PlayerUI::commitSeek(){
+  if(seekPreviewSeconds==lastSeekRequestedSeconds)return;
+  // Mark the request before calling the decoder so a failure never retries in loop().
+  lastSeekRequestedSeconds=seekPreviewSeconds;
+  if(!player.seekSeconds(seekPreviewSeconds,seekPlaybackGeneration)){
+    nowOverlay=NowOverlay::Progress;dirty=true;
+    if(player.playbackGeneration()==seekPlaybackGeneration)showMessage("Seek unavailable");
+  }
+}
 void PlayerUI::open(){
   if(page==Page::NowPlaying){
     // SELECT toggles scrub mode; wheel no longer changes volume until timeout.
     if(nowOverlay==NowOverlay::Seek){
-      if(seekPreview>=0 && seekPreviewSeconds!=lastSeekCommittedSeconds &&
-         !player.seekSeconds(seekPreviewSeconds))showMessage("Seek unsupported");
-      nowOverlay=NowOverlay::Progress;seekPreview=-1;
+      commitSeek();
+      nowOverlay=NowOverlay::Progress;
     }else{
-      if(player.durationSeconds()==0){showMessage("Duration unavailable");return;}
+      const uint32_t generation=player.playbackGeneration();
+      const uint32_t duration=player.durationSeconds();
+      if(!generation || !duration){showMessage("Duration unavailable");return;}
       nowOverlay=NowOverlay::Seek;
-      seekPreviewSeconds=player.elapsedSeconds();
-      if(seekPreviewSeconds>=player.durationSeconds())seekPreviewSeconds=player.durationSeconds()-1;
-      seekPreview=(int)((uint64_t)seekPreviewSeconds*100u/player.durationSeconds());
-      lastSeekCommittedSeconds=seekPreviewSeconds;
+      seekPlaybackGeneration=generation;
+      seekPreviewSeconds=min(player.elapsedSeconds(),duration-1);
+      lastSeekRequestedSeconds=seekPreviewSeconds;
     }
     overlayUpdatedAt=millis();updateNowPlayingOverlay();return;
   }
@@ -462,15 +471,16 @@ void PlayerUI::adjust(int delta,bool physicalWheel){
   if(page==Page::NowPlaying){
     overlayUpdatedAt=now;
     if(nowOverlay==NowOverlay::Seek){
+      if(player.playbackGeneration()!=seekPlaybackGeneration){
+        nowOverlay=NowOverlay::Progress;dirty=true;return;
+      }
       const uint32_t duration=player.durationSeconds();
-      if(duration==0){showMessage("Duration unavailable");return;}
-      const int32_t maximum=(int32_t)min(duration-1, (uint32_t)INT32_MAX);
+      if(!duration){nowOverlay=NowOverlay::Progress;showMessage("Duration unavailable");return;}
       // Seek precision is one *second*, independent of the track's length.
-      const int32_t next=(int32_t)seekPreviewSeconds+delta*(fast?30:1);
-      const uint32_t desired=(uint32_t)constrain(next,0,maximum);
+      const int64_t next=(int64_t)seekPreviewSeconds+delta*(fast?30:1);
+      const uint32_t desired=(uint32_t)constrain(next,0,(int64_t)duration-1);
       if(desired!=seekPreviewSeconds)feedback.cursorMoved();
       seekPreviewSeconds=desired;
-      seekPreview=(int)((uint64_t)seekPreviewSeconds*100u/duration);
     }else{
       nowOverlay=NowOverlay::Volume;
       const int previous=(int)settings.data.volume;
@@ -727,11 +737,13 @@ void PlayerUI::paintKeyboard(){
 }
 void PlayerUI::updateNowPlayingOverlay(){
   if(page!=Page::NowPlaying || !player.active() || blank)return;
-  display.nowPlayingControls(nowOverlay==NowOverlay::Volume?1:nowOverlay==NowOverlay::Seek?2:0,
-    player.approximateProgress(),settings.data.volume,
-    seekPreview>=0?seekPreview:0,player.elapsedSeconds(),player.remainingSeconds(),player.durationSeconds()!=0,nowOverlay==NowOverlay::Seek?seekPreviewSeconds:UINT32_MAX);
-  lastNowTime=player.elapsedSeconds();
+  drawNowPlayingControls();
   lastRender=millis();
+}
+void PlayerUI::drawNowPlayingControls(){
+  lastNowTime=player.elapsedSeconds();
+  display.nowPlayingControls(nowOverlay==NowOverlay::Volume?1:nowOverlay==NowOverlay::Seek?2:0,
+    player.approximateProgress(),settings.data.volume,lastNowTime,player.durationSeconds(),seekPreviewSeconds);
 }
 void PlayerUI::paint(){
   if(page==Page::BadApple){dirty=false;lastRender=millis();return;}
@@ -866,11 +878,7 @@ void PlayerUI::paint(){
       display.nowPlaying(t.title,t.artist,t.album,player.paused(),(uint32_t)currentTrack+1,media.size());
       lastNowTrack=currentTrack;
       display.nowPlayingTitleMarquee(t.title,marqueeOffset(nowTitleSince,millis()));
-      display.nowPlayingControls(nowOverlay==NowOverlay::Volume?1:nowOverlay==NowOverlay::Seek?2:0,
-        player.approximateProgress(),settings.data.volume,seekPreview>=0?seekPreview:0,
-        player.elapsedSeconds(),player.remainingSeconds(),player.durationSeconds()!=0,
-        nowOverlay==NowOverlay::Seek?seekPreviewSeconds:UINT32_MAX);
-      lastNowTime=player.elapsedSeconds();
+      drawNowPlayingControls();
     }else display.centerText(51,"No music playing",true);
     // Bottom rows are reserved for progress/time or volume; no footer.
   }else if(page==Page::Clock){display.clock(clockService.dateTime());display.footer("Set via Wi-Fi Sync");}
@@ -1032,20 +1040,20 @@ void PlayerUI::loop(){
     lastBatteryBand=display.batteryBand();display.batteryIcon();
   }
   if(page==Page::NowPlaying && !blank && !dirty && player.current()!=lastNowTrack){nowTitleSince=millis();lastTitleFrame=UINT32_MAX;dirty=true;}
-  if(page==Page::NowPlaying && player.active() && !blank && !dirty){
-    const uint32_t now=millis();
-    if(nowOverlay!=NowOverlay::Progress && now-overlayUpdatedAt>=5000UL){
-      nowOverlay=NowOverlay::Progress;seekPreview=-1;updateNowPlayingOverlay();
-    }else if(nowOverlay==NowOverlay::Seek && seekPreview>=0 && now-overlayUpdatedAt>=350UL){
-      // Debounced seek. Avoid tearing down the MP3 decoder on every wheel detent.
-      if(seekPreviewSeconds!=lastSeekCommittedSeconds){
-        if(!player.seekSeconds(seekPreviewSeconds))showMessage("Seek unavailable");
-        else lastSeekCommittedSeconds=seekPreviewSeconds;
+  if(page==Page::NowPlaying && nowOverlay!=NowOverlay::Progress){
+    const uint32_t age=millis()-overlayUpdatedAt;
+    if(nowOverlay==NowOverlay::Seek){
+      if(player.playbackGeneration()!=seekPlaybackGeneration){
+        nowOverlay=NowOverlay::Progress;dirty=true;
+      }else if(age>=350UL){
+        // Commit before expiring the overlay, even if display work was delayed.
+        commitSeek();
       }
-    }else if(nowOverlay==NowOverlay::Progress && player.elapsedSeconds()!=lastNowTime){
-      updateNowPlayingOverlay();
     }
+    if(age>=5000UL){nowOverlay=NowOverlay::Progress;dirty=true;}
   }
+  if(page==Page::NowPlaying && nowOverlay==NowOverlay::Progress && !blank && !dirty &&
+     player.active() && player.elapsedSeconds()!=lastNowTime)updateNowPlayingOverlay();
   if((page==Page::NowPlaying || page==Page::Home) && clockService.valid() && millis()-lastClockHeader>=1000UL){
     lastClockHeader=millis();
     const String next=clockService.shortTime();

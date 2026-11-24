@@ -12,6 +12,7 @@
 #include "ChunkedFlacSource.h"
 #include "FlacPictureSkipSource.h"
 #endif
+class SeekableWavDecoder;
 class AudioEngine {
 public:
   bool begin();
@@ -31,13 +32,14 @@ public:
   bool active() const;
   bool paused() const;
   int current() const;
+  uint32_t playbackGeneration() const;
   uint32_t elapsedSeconds() const;
   uint32_t durationSeconds() const;
   uint32_t remainingSeconds() const;
   uint32_t ordinal() const;
   uint32_t queueSize() const;
   bool seekPercent(uint8_t percent); // legacy percent interface
-  bool seekSeconds(uint32_t seconds); // second-resolution seek, duration must be known
+  bool seekSeconds(uint32_t seconds,uint32_t expectedGeneration=0);
   uint8_t approximateProgress() const;
 #if FEATURE_BLUETOOTH
   bool bluetooth() const {return bluetoothOn;}
@@ -56,6 +58,7 @@ private:
   FlacPictureSkipSource *flacCleanSource=nullptr;
 #endif
   AudioGenerator *decoder=nullptr;
+  SeekableWavDecoder *wavDecoder=nullptr;
   AudioOutputI2S *i2s=nullptr;
   ClickMixOutput *clickMix=nullptr;
   AudioOutput *sink=nullptr;
@@ -67,8 +70,10 @@ private:
   bool bluetoothOn=false;
 #endif
   uint32_t playStarted=0,pauseStarted=0,pausedMs=0,seekBaseSeconds=0;
+  uint32_t trackGeneration=0;
   String error;
-  bool startFile(size_t index);
+  bool startFile(size_t index,bool newPlayback=true);
+  void resetSeekPosition(uint32_t seconds,bool paused);
   void releaseDecoder();
 };
 extern AudioEngine player;

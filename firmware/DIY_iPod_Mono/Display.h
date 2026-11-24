@@ -31,7 +31,7 @@ public:
   void clock(const String& dt);
   void syncScreen(bool wifi, bool transferring, const String& address="", const String& otaLine="", bool otaUpdating=false);
   void nowPlaying(const String& title,const String& artist,const String& album,bool paused,uint32_t trackNumber,uint32_t trackCount);
-  void nowPlayingControls(uint8_t mode,uint8_t progress,uint8_t volume,uint8_t scrub,uint32_t elapsed,uint32_t remaining,bool knownDuration,uint32_t scrubSeconds=UINT32_MAX);
+  void nowPlayingControls(uint8_t mode,uint8_t progress,uint8_t volume,uint32_t elapsed,uint32_t duration,uint32_t seekSeconds=0);
   uint8_t batteryBand() const;
   void batteryIcon();
   void bootLogo(bool hasCard);

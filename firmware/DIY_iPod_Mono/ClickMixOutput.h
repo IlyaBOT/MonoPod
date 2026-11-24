@@ -15,6 +15,7 @@ public:
   void setTarget(AudioOutput *target,uint16_t bufferedFrames);
   void trigger(uint16_t hz,uint8_t ms);
   void cancelClick();
+  void discardQueuedAudio();
   void serviceIdle(uint16_t maxFrames=128);
 private:
   AudioOutput *target_;

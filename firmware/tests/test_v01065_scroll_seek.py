@@ -31,9 +31,21 @@ def test_exact_second_scrub_and_saturating_volume():
     ui=(R/'UI.cpp').read_text()
     audio=(R/'AudioEngine.cpp').read_text()
     display=(R/'Display.cpp').read_text()
-    assert 'player.seekSeconds(seekPreviewSeconds)' in ui
+    assert 'player.seekSeconds(seekPreviewSeconds,seekPlaybackGeneration)' in ui
     assert 'min(seconds,duration-1)' in audio
     assert 'seekBaseSeconds=seconds' in audio
     assert 'constrain(previous+delta*(fast?5:1),0,100)' in ui
     assert 'gain=gain*sqrtf(gain)' in audio
-    assert 'scrubSeconds==UINT32_MAX' in display
+    assert 'fillCircle(OX+x,OY+barY+5,4' in display
+    assert 'if(fill>0)surface().fillRoundRect' in display
+
+def test_seek_request_is_consumed_once_for_the_current_track():
+    ui=(R/'UI.cpp').read_text()
+    audio=(R/'AudioEngine.cpp').read_text()
+    commit=ui.split('void PlayerUI::commitSeek(){',1)[1].split('void PlayerUI::open(){',1)[0]
+    assert commit.index('lastSeekRequestedSeconds=seekPreviewSeconds') < commit.index('player.seekSeconds')
+    assert 'nowOverlay=NowOverlay::Progress;dirty=true' in commit
+    pending=ui.split('if(page==Page::NowPlaying && nowOverlay!=NowOverlay::Progress)',1)[1]
+    assert pending.index('commitSeek();') < pending.index('if(age>=5000UL)')
+    seek=audio.split('bool AudioEngine::seekSeconds(',1)[1].split('bool AudioEngine::seekPercent',1)[0]
+    assert seek.index('expectedGeneration!=trackGeneration') < seek.index('wavDecoder->seekToSecond')

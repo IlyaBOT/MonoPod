@@ -23,11 +23,10 @@ private:
   NowOverlay nowOverlay=NowOverlay::Progress;
   uint32_t overlayUpdatedAt=0,lastWheelTurnAt=0;
   uint8_t wheelBurst=0;int8_t wheelDirection=0;
-  uint32_t seekPreviewSeconds=0,lastSeekCommittedSeconds=UINT32_MAX;
+  uint32_t seekPreviewSeconds=0,lastSeekRequestedSeconds=0,seekPlaybackGeneration=0;
   uint32_t lastNowTime=UINT32_MAX;
   int lastNowTrack=-1;
   int lastHiddenTrack=-1;
-  int seekPreview=-1;
   bool dirty=true,blank=false,brightnessEditing=false;
   uint32_t selectedSince=0,lastMarqueeFrame=UINT32_MAX,lastHiddenRefresh=0;
   uint32_t nowTitleSince=0,lastTitleFrame=UINT32_MAX;
@@ -58,6 +57,8 @@ private:
   void adjust(int delta,bool physicalWheel=false);bool listPage()const;String title()const;
   void chooseTrack(size_t idx,const std::vector<size_t>& q);
   void updateNowPlayingOverlay();
+  void drawNowPlayingControls();
+  void commitSeek();
   void passwordEvent(Key key);void paintKeyboard();
 #if FEATURE_BLUETOOTH
   void bluetoothEvent(Key key);void paintBluetoothDialog();

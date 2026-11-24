@@ -1,2 +1,2 @@
 #pragma once
-#define MONOPOD_FIRMWARE_VERSION "0.10.10.2"
+#define MONOPOD_FIRMWARE_VERSION "0.10.10.3"

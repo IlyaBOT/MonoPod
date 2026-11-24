@@ -2,6 +2,7 @@
 #include "Config.h"
 #include "Library.h"
 #include "Settings.h"
+#include "SeekableWavDecoder.h"
 #include <math.h>
 #if FEATURE_FLAC
 #include "SeekableFlacDecoder.h"
@@ -17,7 +18,6 @@ private:SemaphoreHandle_t mutex_;
 };
 #define AUDIO_LOCK() AudioEngineGuard audioGuard(*this)
 #include <AudioGeneratorMP3.h>
-#include <AudioGeneratorWAV.h>
 #if FEATURE_FLAC
 #include <AudioGeneratorFLAC.h>
 #endif
@@ -42,6 +42,7 @@ AudioEngine player;
 bool AudioEngine::active() const{AUDIO_LOCK();return activeTrack>=0;}
 bool AudioEngine::paused() const{AUDIO_LOCK();return pausedState;}
 int AudioEngine::current() const{AUDIO_LOCK();return activeTrack;}
+uint32_t AudioEngine::playbackGeneration() const{AUDIO_LOCK();return activeTrack<0?0:trackGeneration;}
 uint32_t AudioEngine::ordinal() const{AUDIO_LOCK();return queuePos>=0?(uint32_t)queuePos+1:0;}
 uint32_t AudioEngine::queueSize() const{AUDIO_LOCK();return (uint32_t)queue.size();}
 String AudioEngine::errorText() const{AUDIO_LOCK();return error;}
@@ -91,6 +92,7 @@ void AudioEngine::setVolume(uint8_t v){
 }
 void AudioEngine::releaseDecoder() {
   if(decoder){decoder->stop();delete decoder;decoder=nullptr;}
+  wavDecoder=nullptr;
 #if FEATURE_FLAC
   if(flacBuffer){delete flacBuffer;flacBuffer=nullptr;}
   if(flacCleanSource){delete flacCleanSource;flacCleanSource=nullptr;}
@@ -101,7 +103,7 @@ void AudioEngine::stop() {
   AUDIO_LOCK();
   releaseDecoder();activeTrack=-1;pausedState=false;queuePos=-1;queue.clear();
 }
-bool AudioEngine::startFile(size_t index) {
+bool AudioEngine::startFile(size_t index,bool newPlayback) {
   releaseDecoder();pausedState=false;pausedMs=0;seekBaseSeconds=0;
   if(index>=media.size())return false;
   const Track &t=media.at(index);
@@ -109,7 +111,7 @@ bool AudioEngine::startFile(size_t index) {
   if(!source || !source->isOpen()){error="Cannot open "+t.path;releaseDecoder();activeTrack=-1;return false;}
   String p=t.path;p.toLowerCase();
   if(p.endsWith(".mp3"))decoder=new AudioGeneratorMP3();
-  else if(p.endsWith(".wav"))decoder=new AudioGeneratorWAV();
+  else if(p.endsWith(".wav"))decoder=wavDecoder=new SeekableWavDecoder();
 #if FEATURE_FLAC
   else if(p.endsWith(".flac")){
     flacCleanSource=new FlacPictureSkipSource(source);
@@ -137,6 +139,7 @@ bool AudioEngine::startFile(size_t index) {
   if(flacBuffer)decoderSource=flacBuffer;
 #endif
   if(!decoder->begin(decoderSource,sink)){error="Decoder begin failed";releaseDecoder();activeTrack=-1;return false;}
+  if(newPlayback && ++trackGeneration==0)++trackGeneration;
   activeTrack=(int)index;playStarted=millis();error="";return true;
 }
 bool AudioEngine::play(size_t libraryIndex,const std::vector<size_t>& context){
@@ -163,6 +166,7 @@ uint32_t AudioEngine::elapsedSeconds() const {
 uint32_t AudioEngine::durationSeconds() const {
   AUDIO_LOCK();
   if(activeTrack<0 || (size_t)activeTrack>=media.size())return 0;
+  if(wavDecoder)return wavDecoder->durationSeconds();
   return media.at((size_t)activeTrack).durationSeconds;
 }
 uint32_t AudioEngine::remainingSeconds() const {
@@ -170,47 +174,55 @@ uint32_t AudioEngine::remainingSeconds() const {
   uint32_t elapsed=elapsedSeconds();
   return duration>elapsed?duration-elapsed:0;
 }
-bool AudioEngine::seekSeconds(uint32_t seconds){
+void AudioEngine::resetSeekPosition(uint32_t seconds,bool paused){
+  if(clickMix)clickMix->discardQueuedAudio();
+  seekBaseSeconds=seconds;playStarted=millis();pausedMs=0;
+  pausedState=paused;pauseStarted=playStarted;
+}
+bool AudioEngine::seekSeconds(uint32_t seconds,uint32_t expectedGeneration){
   AUDIO_LOCK();
   if(!active() || !source || !decoder)return false;
+  if(expectedGeneration && expectedGeneration!=trackGeneration)return false;
   const uint32_t duration=durationSeconds();
   if(duration==0)return false;
+  seconds=min(seconds,duration-1);
+  const bool wasPaused=pausedState;
+  if(wavDecoder){
+    if(!wavDecoder->seekToSecond(seconds))return false;
+    resetSeekPosition(seconds,wasPaused);
+    return true;
+  }
   String path=media.at((size_t)activeTrack).path;path.toLowerCase();
 #if FEATURE_FLAC
   if(path.endsWith(".flac")){
     const Track &track=media.at((size_t)activeTrack);
     if(!track.flacSampleRate || !track.flacTotalSamples)return false;
-    seconds=min(seconds,duration-1);
     uint64_t sample=(uint64_t)seconds*track.flacSampleRate;
     if(sample>=track.flacTotalSamples)sample=track.flacTotalSamples-1;
     SeekableFlacDecoder *flac=static_cast<SeekableFlacDecoder*>(decoder);
-    const bool wasPaused=pausedState;
     if(!flac->seekToSample(sample)){
       // A failed libFLAC seek may leave its internal state in SEEK_ERROR.
       // Recreate the decoder rather than trying to continue corrupted state.
       const int index=activeTrack;
-      startFile((size_t)index);
+      if(startFile((size_t)index,false))resetSeekPosition(0,wasPaused);
       return false;
     }
-    seekBaseSeconds=seconds;playStarted=millis();pausedMs=0;
-    pausedState=wasPaused;pauseStarted=playStarted;
+    resetSeekPosition(seconds,wasPaused);
     return true;
   }
 #endif
-  if(!path.endsWith(".mp3") && !path.endsWith(".wav"))return false;
+  if(!path.endsWith(".mp3"))return false;
   const uint32_t length=source->getSize();if(length<128)return false;
-  seconds=min(seconds,duration-1); // avoid EOF and unexpected next-track
   const uint32_t position=(uint32_t)((uint64_t)length*seconds/duration);
+  if(position>INT32_MAX)return false;
   const int index=activeTrack;
-  const bool wasPaused=pausedState;
-  // Approximate offset for CBR MP3/WAV. VBR MP3 requires a frame/TOC index
-  // for sample-accurate seeking. Preserve pause and never under/overflow time.
-  if(!startFile((size_t)index))return false;
+  // The MP3 decoder synchronizes to a frame near the estimated byte offset.
+  if(!startFile((size_t)index,false))return false;
   if(!source->seek((int32_t)position,SEEK_SET)){
-    startFile((size_t)index);return false;
+    if(startFile((size_t)index,false))resetSeekPosition(0,wasPaused);
+    return false;
   }
-  seekBaseSeconds=seconds;playStarted=millis();pausedMs=0;
-  pausedState=wasPaused;pauseStarted=playStarted;
+  resetSeekPosition(seconds,wasPaused);
   return true;
 }
 bool AudioEngine::seekPercent(uint8_t pct){

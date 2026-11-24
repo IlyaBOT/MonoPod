@@ -42,6 +42,10 @@ void ClickMixOutput::cancelClick(){
   drainFrames_=0;
   if(idleClickOutput_)stopOutput();
 }
+void ClickMixOutput::discardQueuedAudio(){
+  cancelClick();
+  stopOutput();
+}
 int16_t ClickMixOutput::currentClick() const {
   if(!remaining_ || !duration_)return 0;
   // Short, deterministic broadband tick with a decaying envelope (no pitched tone).

@@ -347,34 +347,40 @@ void Display::nowPlaying(const String& title,const String& artist,const String& 
 void Display::nowPlayingTitleMarquee(const String& title,int scrollPx){
   windowText(4,38,152,title,true,scrollPx,fg,bg);
 }
-void Display::nowPlayingControls(uint8_t mode,uint8_t progress,uint8_t volume,uint8_t scrub,uint32_t elapsed,uint32_t remaining,bool knownDuration,uint32_t scrubSeconds){
+void Display::nowPlayingControls(uint8_t mode,uint8_t progress,uint8_t volume,uint32_t elapsed,uint32_t duration,uint32_t seekSeconds){
   // Update only the bottom region; never erase the header and metadata lines.
-  surface().fillRect(OX,OY+96,160,32,bg);
-  surface().drawRoundRect(OX+13,OY+96,134,10,5,themed(11,fg));
-  const int percent=mode==1?volume:mode==2?scrub:progress;
-  if(mode==2){
-    int px=16+125*constrain(percent,0,100)/100;
-    surface().fillTriangle(OX+px,OY+95,OX+px-4,OY+100,OX+px+4,OY+100,fg);
-    surface().fillTriangle(OX+px,OY+107,OX+px-4,OY+102,OX+px+4,OY+102,fg);
-    if(knownDuration){uint32_t total=elapsed+remaining,at=scrubSeconds==UINT32_MAX?(uint32_t)((uint64_t)total*scrub/100ULL):min(scrubSeconds,total);
-      smallText(6,112,timeLabel(at),fg,bg);
-      String right="-"+timeLabel(total-at);smallText(154-textWidth(right,true),112,right,fg,bg);
-    }
-  }else if(mode==1){
-    surface().fillRect(OX+15,OY+99,129*constrain(percent,0,100)/100,4,themed(7,fg));
-    // Small and large speakers mark the volume range.
-    surface().fillRect(OX+10,OY+114,3,6,fg);
-    surface().fillTriangle(OX+13,OY+113,OX+17,OY+110,OX+17,OY+123,fg);
-    surface().fillRect(OX+140,OY+114,3,6,fg);
-    surface().fillTriangle(OX+143,OY+113,OX+148,OY+110,OX+148,OY+123,fg);
-    smallText(69,112,String(volume)+"%",fg,bg);
-  }else{
-    surface().fillRoundRect(OX+15,OY+98,129*constrain(percent,0,100)/100,6,3,themed(10,fg));
-    smallText(6,112,timeLabel(elapsed),fg,bg);
-    String right=knownDuration?"-"+timeLabel(remaining):"--:--";
-    const int w=textWidth(right,true);
-    smallText(154-w,112,right,fg,bg);
+  constexpr int barY=96,barHeight=10;
+  constexpr int trackX=13,trackWidth=134;
+  surface().fillRect(OX,OY+barY,160,32,bg);
+  auto slider=[&](int x,int width,int amount,uint16_t color){
+    surface().drawRoundRect(OX+x,OY+barY,width,barHeight,5,themed(11,fg));
+    const int fill=(width-4)*constrain(amount,0,100)/100;
+    if(fill>0)surface().fillRoundRect(OX+x+2,OY+barY+2,fill,6,min(3,fill/2),color);
+  };
+  if(mode==1){
+    slider(21,118,volume,themed(7,fg));
+    // A small speaker at minimum, with sound-wave marks at maximum.
+    surface().fillRect(OX+4,OY+barY+3,3,4,fg);
+    surface().fillTriangle(OX+6,OY+barY+5,OX+12,OY+barY+1,OX+12,OY+barY+8,fg);
+    surface().fillRect(OX+142,OY+barY+3,3,4,fg);
+    surface().fillTriangle(OX+144,OY+barY+5,OX+150,OY+barY,OX+150,OY+barY+9,fg);
+    surface().drawLine(OX+152,OY+barY+2,OX+154,OY+barY+4,fg);
+    surface().drawLine(OX+154,OY+barY+5,OX+152,OY+barY+7,fg);
+    return;
   }
+  uint32_t at=duration?min(elapsed,duration):elapsed;
+  if(mode==2){
+    at=min(seekSeconds,duration);
+    const int left=trackX+5,span=trackWidth-11;
+    const int x=left+(duration?(int)((uint64_t)at*span/duration):0);
+    surface().drawRoundRect(OX+trackX,OY+barY,trackWidth,barHeight,5,themed(11,fg));
+    surface().fillCircle(OX+x,OY+barY+5,4,themed(10,fg));
+  }else{
+    slider(trackX,trackWidth,progress,themed(10,fg));
+  }
+  smallText(6,112,timeLabel(at),fg,bg);
+  String right=duration?"-"+timeLabel(duration-at):"--:--";
+  smallText(154-textWidth(right,true),112,right,fg,bg);
 }
 void Display::drawBuiltinBootLogo(){
   const BuiltinBootLogo& logo=builtinBootLogos[ThemePresets::bootLogo(themePreset_)];
