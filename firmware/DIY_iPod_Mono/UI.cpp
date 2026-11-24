@@ -759,7 +759,7 @@ void PlayerUI::paint(){
   const uint8_t bars=lastWiFiIndicator==5?3:(lastWiFiIndicator==4?0:lastWiFiIndicator);
   String headerText=title();
   if((page==Page::NowPlaying || page==Page::Home) && clockService.valid())headerText=clockService.shortTime();
-  display.header(headerText,input.held() && !devConsole.hardwareDisabled(),player.active(),page==Page::NowPlaying?0:bars,page==Page::NowPlaying,player.paused());
+  display.header(headerText,input.held() && !devConsole.hardwareDisabled(),player.active(),bars,page==Page::NowPlaying,player.paused());
   display.headerTitleMarquee(headerText,marqueeOffset(nowTitleSince,millis()));
   if(page==Page::WiFiPassword){paintKeyboard();}
 #if FEATURE_BLUETOOTH
@@ -1019,12 +1019,12 @@ void PlayerUI::loop(){
       }
     }
   }
-  // Update only the Wi-Fi glyph while idle; do not clear/redraw the menu.
-  if(!blank && !dirty && page!=Page::NowPlaying && (!player.active() || input.held())){
+  // A Wi-Fi change also moves HOLD when the left slot becomes occupied or free.
+  if(!blank && !dirty && !wifiSync.pending() && page!=Page::NowPlaying && !playState){
     const uint8_t next=wifiNetworks.indicator();
     if(next!=lastWiFiIndicator){
       lastWiFiIndicator=next;
-      display.wifiSignal(next==5?3:(next==4?0:next));
+      display.statusIcons(input.held() && !devConsole.hardwareDisabled(),false,next==5?3:(next==4?0:next));
     }
   }
   // Battery icon changes only when a 25% band boundary is crossed; no full screen redraw.

@@ -23,11 +23,11 @@ def test_legacy_hardware_removed():
 
 def test_now_playing_status_icon():
     display=(P/'Display.cpp').read_text();ui=(P/'UI.cpp').read_text()
-    assert 'if(held){' in display and 'if(!nowPlaying)wifiSignal(wifiBars);' in display
+    assert 'statusIcons(held,playbackActive,wifiBars,nowPlaying,playbackPaused);' in display
     assert 'fillTriangle(OX+7' in display
-    assert 'if(playbackPaused)' in display
-    assert 'page==Page::NowPlaying?0:bars' in ui
-    assert 'smallText(20,5,"H"' in display
+    assert 'case HeaderStatus::Primary::Paused:' in display
+    assert 'bars,page==Page::NowPlaying,player.paused()' in ui
+    assert 'HeaderStatus::kTitleLeft,19,bg' in display
 
 def test_backlight_options():
     ui=(P/'UI.cpp').read_text()

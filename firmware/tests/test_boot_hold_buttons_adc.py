@@ -1,12 +1,40 @@
 from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
 R=Path(__file__).resolve().parents[1]/"DIY_iPod_Mono"
 
-def test_hold_does_not_mask_wifi():
-    display=(R/"Display.cpp").read_text()
+def test_wifi_refresh_moves_hold_with_the_icon():
     ui=(R/"UI.cpp").read_text()
-    assert "if(held){" in display
-    assert "if(!nowPlaying)wifiSignal(wifiBars);" in display
-    assert "page!=Page::NowPlaying && (!player.active() || input.held())" in ui
+    refresh=ui.split("A Wi-Fi change also moves HOLD")[1].split("Battery icon changes")[0]
+    assert "if(next!=lastWiFiIndicator)" in refresh
+    assert "display.statusIcons(input.held()" in refresh
+    assert "page!=Page::NowPlaying && !playState" in refresh
+
+def test_hold_slot_layout(tmp_path):
+    compiler=shutil.which("g++")
+    if compiler is None:
+        pytest.skip("g++ is needed for the native HOLD layout test")
+    source=tmp_path/"layout.cpp"
+    source.write_text("""
+        #include "HeaderStatus.h"
+        using namespace HeaderStatus;
+        constexpr auto idle=layout(true,false,false,0,false);
+        constexpr auto wifi=layout(true,false,false,3,false);
+        constexpr auto music=layout(true,true,false,3,false);
+        constexpr auto paused=layout(true,true,true,3,true);
+        constexpr auto noWifiOnPlayer=layout(true,false,false,3,true);
+        constexpr auto unlocked=layout(false,false,false,3,false);
+        static_assert(idle.primary==Primary::None && idle.holdX==kFirstSlot);
+        static_assert(wifi.primary==Primary::Wifi && wifi.holdX==kSecondSlot);
+        static_assert(music.primary==Primary::Playing && music.holdX==kSecondSlot);
+        static_assert(paused.primary==Primary::Paused && paused.holdX==kSecondSlot);
+        static_assert(noWifiOnPlayer.primary==Primary::None && noWifiOnPlayer.holdX==kFirstSlot);
+        static_assert(unlocked.primary==Primary::Wifi && unlocked.holdX==-1);
+    """, encoding="utf-8")
+    subprocess.run([compiler,"-std=c++17","-fsyntax-only","-I",str(R),str(source)],check=True)
 
 def test_boot_logo_scans_after_splash_and_wifi_starts_early():
     ino=(R/"DIY_iPod_Mono.ino").read_text()

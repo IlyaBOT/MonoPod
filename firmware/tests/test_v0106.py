@@ -16,9 +16,7 @@ def test_background_audio_status_and_home_menu():
     assert 'player.loop();' in ino
     assert 'if(player.active() && !player.paused())add("Now Playing",5,true);' in ui
     assert 'if(playState!=lastPlaybackState)' in ui
-    assert 'if(playbackPaused)' in display
-    assert 'else if(playbackActive)' in display
-    assert 'page!=Page::NowPlaying && (!player.active() || input.held())' in ui
+    assert 'HeaderStatus::layout(held,playbackActive,playbackPaused,wifiBars,nowPlaying)' in display
 
 def test_badapple_transfer_path_explicitly_whitelisted():
     code=(P/'SyncFiles.cpp').read_text()

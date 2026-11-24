@@ -1,4 +1,5 @@
 #include "Display.h"
+#include "HeaderStatus.h"
 #include "BavPixel.h"
 #include "MonoFont.h"
 #include "BootLogoBitmap.h"
@@ -149,14 +150,35 @@ void Display::centerText(int y,const String& s,bool small,bool inv){
   const int w=textWidth(s,small);int x=max(2,(160-w)/2);
   drawString(x,y,s,inv?bg:fg,inv?hi:bg,small,0);
 }
-void Display::wifiSignal(uint8_t bars){
-  // The left side is reserved for network/hold, leaving the header truly centered.
-  surface().fillRect(OX+2,OY,17,19,bg);
-  if(bars==0)return;
-  if(bars>3)bars=3;
-  for(uint8_t i=0;i<bars;i++){
-    const int height=3+3*i;
-    surface().fillRect(OX+3+5*i,OY+15-height,3,height,themed(9,fg));
+void Display::statusIcons(bool held,bool playbackActive,uint8_t wifiBars,bool nowPlaying,bool playbackPaused){
+  const auto layout=HeaderStatus::layout(held,playbackActive,playbackPaused,wifiBars,nowPlaying);
+  const auto statusColor=themed(9,fg);
+  const auto playColor=themed(7,fg);
+  // Redraw both slots so a moved HOLD icon never leaves pixels behind.
+  surface().fillRect(OX,OY,HeaderStatus::kTitleLeft,19,bg);
+  switch(layout.primary){
+    case HeaderStatus::Primary::Wifi:
+      for(uint8_t i=0;i<wifiBars && i<3;i++){
+        const int height=3+3*i;
+        surface().fillRect(OX+HeaderStatus::kFirstSlot+5*i,OY+15-height,3,height,statusColor);
+      }
+      break;
+    case HeaderStatus::Primary::Playing:
+      surface().fillTriangle(OX+7,OY+4,OX+7,OY+15,OX+17,OY+9,playColor);
+      break;
+    case HeaderStatus::Primary::Paused:
+      surface().fillRect(OX+7,OY+4,3,11,playColor);
+      surface().fillRect(OX+14,OY+4,3,11,playColor);
+      break;
+    case HeaderStatus::Primary::None:
+      break;
+  }
+  if(layout.holdX>=0){
+    // Use a fixed-size H so a theme font cannot spill into the title.
+    const int x=OX+layout.holdX;
+    surface().fillRect(x,OY+4,2,11,statusColor);
+    surface().fillRect(x+HeaderStatus::kHoldWidth-2,OY+4,2,11,statusColor);
+    surface().fillRect(x+2,OY+8,HeaderStatus::kHoldWidth-4,2,statusColor);
   }
 }
 String Display::fittedTitle(const String& title, int width,bool small) const {
@@ -177,21 +199,7 @@ String Display::fittedTitle(const String& title, int width,bool small) const {
 }
 void Display::header(const String& title,bool held,bool playbackActive,uint8_t wifiBars,bool nowPlaying,bool playbackPaused){
   surface().fillRect(OX,OY,160,20,bg);
-  // On HOLD keep the Wi-Fi symbol in its original slot and show H beside it.
-  // Now Playing suppresses Wi-Fi while showing playback controls.
-  if(held){
-    if(!nowPlaying)wifiSignal(wifiBars);
-    smallText(20,5,"H",fg,bg);
-  }else if(playbackActive){
-    if(playbackPaused){
-      surface().fillRect(OX+7,OY+4,3,11,themed(7,fg));
-      surface().fillRect(OX+14,OY+4,3,11,themed(7,fg));
-    }else{
-      surface().fillTriangle(OX+7,OY+4,OX+7,OY+15,OX+17,OY+9,themed(7,fg));
-    }
-  }else if(!nowPlaying){
-    wifiSignal(wifiBars);
-  }
+  statusIcons(held,playbackActive,wifiBars,nowPlaying,playbackPaused);
   headerTitleMarquee(title,0);
   batteryIcon();
   surface().drawFastHLine(OX,OY+19,160,themed(11,fg));
@@ -239,7 +247,7 @@ void Display::windowText(int left,int y,int width,const String& value,bool small
   surface().endWrite();
 }
 void Display::headerTitleMarquee(const String& label,int scrollPx){
-  constexpr int left=34,width=100;
+  constexpr int left=HeaderStatus::kTitleLeft,width=100;
   const bool small=textWidth(label,false)>width;
   // Clear the title rectangle only. The left control icon and battery persist.
   surface().fillRect(OX+left,OY+2,width,17,bg);

@@ -17,7 +17,7 @@ public:
   void startFrame(); // draw offscreen when PSRAM/RAM is available
   void endFrame(); // one full-screen SPI transfer: no visible erase/flicker
   void header(const String& title,bool held,bool playbackActive,uint8_t wifiBars,bool nowPlaying=false,bool playbackPaused=false);
-  void wifiSignal(uint8_t bars); // refresh only the icon region; 0 hides it
+  void statusIcons(bool held,bool playbackActive,uint8_t wifiBars,bool nowPlaying=false,bool playbackPaused=false);
   void footer(const String& message=""); // Explicit info only; no generic item counter
   void listRow(uint8_t row,const String& label,bool selected,bool submenu,int scrollPx=0);
   void headerTitleMarquee(const String& label,int scrollPx);
