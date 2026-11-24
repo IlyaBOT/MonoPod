@@ -34,8 +34,8 @@ def test_not_sleep_while_sync_write_or_flash_write():
 
 
 def test_hysteresis_and_battery_window():
-    assert 'kShutdownMv = 3050' in power
-    assert 'kBootResumeMv = 3120' in power
+    assert 'kShutdownMv = 3030' in power
+    assert 'kBootResumeMv = 3100' in power
     assert 'kReleasedMinMv = 2450' in power
     assert 'delay(3000)' in power
     assert 'Connect charger' in power
@@ -45,4 +45,5 @@ def test_ota_is_blocked_for_low_rail():
     ota = (root / 'DIY_iPod_Mono' / 'WiFiOta.cpp').read_text()
     assert 'PowerGuard::voltageSafeForOta()' in ota
     assert 'LOW_SUPPLY_OR_BUTTON_HELD' in ota
-    assert 'mv>=kBootResumeMv' in power
+    assert 'kOtaMinimumMv = 3120' in power
+    assert 'credibleReleased(mv) && mv>=kOtaMinimumMv' in power

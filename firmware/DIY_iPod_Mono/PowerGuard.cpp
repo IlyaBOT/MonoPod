@@ -21,8 +21,9 @@ constexpr uint8_t kWaitUnlock = 2;
 // Only a *released* reading is a usable rail estimate. At normal supply the
 // released reading was 3148mV; SELECT never exceeded 2217mV in field tests.
 constexpr uint16_t kReleasedMinMv = 2450;
-constexpr uint16_t kShutdownMv = 3050;  // don't deliberately run below 3.0V S3 spec
-constexpr uint16_t kBootResumeMv = 3120; // hysteresis; approximate ADC reading
+constexpr uint16_t kShutdownMv = 3030; // GPIO9 proxy, ESP32-S3 supply minimum is 3.0 V
+constexpr uint16_t kBootResumeMv = 3100; // 70 mV hysteresis on the same ADC proxy
+constexpr uint16_t kOtaMinimumMv = 3120; // keep the higher threshold for flash updates
 constexpr uint32_t kSustainedLowMs = 750;
 constexpr uint32_t kProbeEveryMs = 180;
 RTC_DATA_ATTR uint32_t rtcMagic = 0;
@@ -188,7 +189,7 @@ bool PowerGuard::voltageSafeForOta() {
 #if MONOPOD_BOARD == MONOPOD_BOARD_ESP32_S3
   const uint16_t mv=measureReleasedRail();
   // Fail closed if a key is held or the released rail is too low to verify.
-  return credibleReleased(mv) && mv>=kBootResumeMv;
+  return credibleReleased(mv) && mv>=kOtaMinimumMv;
 #else
   return true;
 #endif
