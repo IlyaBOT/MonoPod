@@ -9,6 +9,10 @@ public:
   void resetState();
   Key poll();
   bool held() const {return hold;}
+  bool wheelTouched() const {return !hold && wheelTouch && touchPresent;}
+  bool activeInput() const {
+    return !hold && (awaitingIdle || keyLast!=Key::None || keyStable!=Key::None || touchPresent);
+  }
   // Automatic startup/bad-baseline calibration remains internal to the input subsystem.
   bool lastEventFromWheel() const {return eventFromWheel;}
 private:
@@ -24,9 +28,8 @@ private:
   uint32_t idleSince=0;
   uint32_t raw[6]={},base[6]={};
   uint8_t badBaselineSamples=0;
-  bool wheelTouch=false, touchPresent=false, touchValid=false, eventFromWheel=false;
+  bool wheelTouch=false, touchPresent=false, eventFromWheel=false;
   uint32_t touchCandidateSince=0, touchMissingSince=0;
-  float touchSum=0,touchVector=0;
   WheelDetents wheelIntegrator;
   float touchX=0,touchY=0;
   static constexpr uint8_t TOUCH_SENS_PCT=3;

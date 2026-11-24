@@ -16,6 +16,7 @@ public:
   void trigger(uint16_t hz,uint8_t ms);
   void cancelClick();
   void discardQueuedAudio();
+  bool idle() const {return !started_ && !remaining_ && !drainFrames_;}
   void serviceIdle(uint16_t maxFrames=128);
 private:
   AudioOutput *target_;

@@ -1,6 +1,10 @@
 #include "Settings.h"
 #include "Config.h"
 SettingsStore settings;
+namespace {
+constexpr uint8_t kRepeatMask=0x03;
+constexpr uint8_t kShuffleBit=0x04;
+}
 void SettingsStore::begin() {
   pref.begin("monopod",false);
   data.volume=constrain((int)pref.getUChar("vol",30),0,100);
@@ -18,8 +22,18 @@ void SettingsStore::begin() {
   data.themePreset=constrain((int)pref.getUChar("theme",ThemePresets::Custom),0,ThemePresets::Custom);
   const String name=pref.getString("deviceName",DeviceName::Default);
   if(DeviceName::valid(name.c_str(),name.length()))data.deviceName=name;
+  publishPlaybackOptions();
 }
-void SettingsStore::markDirty() { dirty=true;updated=millis(); }
+void SettingsStore::publishPlaybackOptions(){
+  publishedPlayback.store(
+    static_cast<uint8_t>(data.repeat) | (data.shuffle?kShuffleBit:0),std::memory_order_relaxed);
+}
+SettingsStore::PlaybackOptions SettingsStore::playbackOptions() const{
+  // An atomic snapshot lets the decoding core observe both options together.
+  const uint8_t bits=publishedPlayback.load(std::memory_order_relaxed);
+  return {static_cast<RepeatMode>(bits&kRepeatMask),(bits&kShuffleBit)!=0};
+}
+void SettingsStore::markDirty() { publishPlaybackOptions();dirty=true;updated=millis(); }
 void SettingsStore::loop() {if(dirty && millis()-updated>=1800) saveNow();}
 void SettingsStore::saveNow() {
   if(!dirty) return;

@@ -39,7 +39,7 @@ void WiFiNetworkManager::saveCredentials(){
   MONOPOD_LOG.println("Wi-Fi: credentials saved to NVS");
 }
 void WiFiNetworkManager::beginConnection(const String& ssid,const String& pass,bool saveWhenConnected){
-  if(ssid.isEmpty()||suspended)return;
+  if(ssid.isEmpty()||suspended||idleSuspended)return;
   if(scanRunning){WiFi.scanDelete();scanRunning=false;}
   target=ssid;candidatePassword=pass;pendingSave=saveWhenConnected;
   WiFi.mode(WIFI_STA);
@@ -51,16 +51,20 @@ void WiFiNetworkManager::beginConnection(const String& ssid,const String& pass,b
 }
 void WiFiNetworkManager::connect(const String& ssid,const String& password){
   if(ssid.isEmpty() || ssid.length()>32 || password.length()>63)return;
+  reconnectScan=false;
   beginConnection(ssid,password,true);
 }
 void WiFiNetworkManager::startScan(){
-  if(!active||scanRunning||connectRunning||suspended)return;
+  if((!active && !reconnectScan)||scanRunning||connectRunning||suspended||idleSuspended)return;
   WiFi.mode(WIFI_STA);
   WiFi.scanDelete();
   int ret=WiFi.scanNetworks(true,true,false,280);
   if(ret==WIFI_SCAN_RUNNING){scanRunning=true;message="Scanning...";dirty=true;}
   else if(ret>=0){scanRunning=true;lastScan=millis();} // read result on next tick
-  else {message="Scan failed";dirty=true;lastScan=millis();}
+  else {
+    if(reconnectScan && !active)WiFi.mode(WIFI_OFF);
+    reconnectScan=false;message="Scan failed";dirty=true;lastScan=millis();
+  }
 }
 void WiFiNetworkManager::enter(){
   if(active)return;
@@ -70,9 +74,10 @@ void WiFiNetworkManager::enter(){
 }
 void WiFiNetworkManager::leave(){
   active=false;
-  if(scanRunning){WiFi.scanDelete();scanRunning=false;}
+  if(scanRunning && !reconnectScan){WiFi.scanDelete();scanRunning=false;}
 }
 void WiFiNetworkManager::suspendForSync(){
+  reconnectScan=false;
   leave();suspended=true;
   connectRunning=false;wasConnected=false;cachedBars=0;pendingSave=false;
   dirty=true;
@@ -82,7 +87,26 @@ void WiFiNetworkManager::resumeAfterSync(){
   message="Disconnected";dirty=true;
   // Do not auto-retry after AP Sync. Manual join or next boot only.
 }
+bool WiFiNetworkManager::powerDownForIdle(){
+  if(suspended)return false;
+  if(idleSuspended)return true;
+  if(WiFi.getMode()!=WIFI_OFF && !WiFi.mode(WIFI_OFF))return false;
+  WiFi.scanDelete();
+  scanRunning=connectRunning=reconnectScan=wasConnected=pendingSave=false;
+  candidatePassword="";cachedBars=0;idleSuspended=true;
+  message="Wi-Fi asleep";dirty=true;
+  return true;
+}
+void WiFiNetworkManager::wakeFromIdle(){
+  if(!idleSuspended)return;
+  idleSuspended=false;
+  message="Disconnected";dirty=true;
+  // One asynchronous scan per wake. A failed scan/join never retries in a loop.
+  reconnectScan=hasSavedNetwork();
+  startScan();
+}
 void WiFiNetworkManager::disconnect(){
+  reconnectScan=false;
   leave();
   savedSSID="";savedPassword="";target="";candidatePassword="";
   connectRunning=false;wasConnected=false;cachedBars=0;pendingSave=false;
@@ -94,7 +118,7 @@ void WiFiNetworkManager::disconnect(){
   }else MONOPOD_LOG.println("Wi-Fi: failed to open NVS for erase");
   message="Disconnected";dirty=true;
 }
-bool WiFiNetworkManager::connected()const{return !suspended && WiFi.status()==WL_CONNECTED;}
+bool WiFiNetworkManager::connected()const{return !suspended && !idleSuspended && WiFi.status()==WL_CONNECTED;}
 String WiFiNetworkManager::connectedSSID()const{return connected()?WiFi.SSID():"";}
 String WiFiNetworkManager::status()const{return connected()?String("Connected: ")+WiFi.SSID():message;}
 uint8_t WiFiNetworkManager::indicator() const {
@@ -104,7 +128,7 @@ uint8_t WiFiNetworkManager::indicator() const {
 }
 void WiFiNetworkManager::tick(){
   // AP-mode Sync suspends STA. LAN-mode Sync keeps reconnect service alive.
-  if(suspended || (syncMode.active() && !syncMode.is(SyncTransport::WiFi)))return;
+  if(suspended || idleSuspended || (syncMode.active() && !syncMode.is(SyncTransport::WiFi)))return;
   const uint32_t now=millis();
   const bool online=connected();
   if(online){
@@ -133,15 +157,23 @@ void WiFiNetworkManager::tick(){
       MONOPOD_LOG.println("Wi-Fi: 10s timeout; auto-retries disabled until restart/manual connect");
     }
   }
-  if(!active)return;
+  if(!active && !reconnectScan)return;
   if(scanRunning){
     int ret=WiFi.scanComplete();
     if(ret==WIFI_SCAN_RUNNING)return;
     scanRunning=false;lastScan=now;
-    if(ret<0){message="Scan failed";dirty=true;WiFi.scanDelete();return;}
+    const bool reconnect=reconnectScan;
+    reconnectScan=false;
+    if(ret<0){
+      if(reconnect && !active)WiFi.mode(WIFI_OFF);
+      message="Scan failed";dirty=true;WiFi.scanDelete();return;
+    }
     std::vector<AccessPoint> next;
+    bool knownNetworkVisible=false;
     for(int i=0;i<ret;i++){
       String name=WiFi.SSID(i);if(name.isEmpty())continue;
+      if(reconnect && name==savedSSID)knownNetworkVisible=true;
+      if(!active)continue;
       bool seen=false;for(const auto& n:next)if(n.ssid==name){seen=true;break;}
       if(seen)continue;
       AccessPoint a;a.ssid=name;a.rssi=WiFi.RSSI(i);
@@ -150,6 +182,14 @@ void WiFiNetworkManager::tick(){
     }
     std::sort(next.begin(),next.end(),[](const AccessPoint&a,const AccessPoint&b){return a.rssi>b.rssi;});
     if(next.size()>24)next.resize(24);
-    aps.swap(next);WiFi.scanDelete();dirty=true;
+    if(active)aps.swap(next);
+    WiFi.scanDelete();dirty=true;
+    if(reconnect){
+      if(knownNetworkVisible)beginConnection(savedSSID,savedPassword,false);
+      else {
+        if(!active)WiFi.mode(WIFI_OFF);
+        message="Saved network not found";
+      }
+    }
   }else if(!connectRunning && (uint32_t)(now-lastScan)>7000UL){startScan();}
 }

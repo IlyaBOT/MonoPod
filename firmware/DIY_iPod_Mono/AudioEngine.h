@@ -26,9 +26,10 @@ public:
   void pauseToggle();
   void next(bool userInitiated=true);
   void previous();
-  void loop();
+  bool loop(); // true while decoding or draining click audio
   void suspendBackground(bool suspend);  // exclude I2S use by BadApple/Sync mode
   bool backgroundSuspended() const;
+  bool idleForSleep() const;
   bool active() const;
   bool paused() const;
   int current() const;

@@ -10,6 +10,8 @@ class Display {
 public:
   Display();
   void begin();
+  void sleepPanel();
+  void wakePanel();
   bool reloadTheme();
   bool selectTheme(uint8_t preset);
   uint8_t activePreset() const{return themePreset_;}
@@ -60,6 +62,8 @@ private:
   bool loadPalette(uint8_t preset);
   void palette(uint8_t preset);
   bool inFrame=false;
+  bool panelAsleep=false;
+  uint32_t panelSleptAt=0;
   Adafruit_GFX& surface(){return inFrame && buffer?static_cast<Adafruit_GFX&>(*buffer):static_cast<Adafruit_GFX&>(tft);}
   static constexpr int OX=0, OY=0;
   uint16_t bg=0xCE59,fg=0x2104,hi=0x2945,low=0x8C71;

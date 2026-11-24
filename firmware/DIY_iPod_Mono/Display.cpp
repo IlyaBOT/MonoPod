@@ -49,6 +49,22 @@ uint16_t Display::themed(uint8_t i,uint16_t fallback)const{
   if(theme.active())return theme.color(i);
   return ThemePresets::colors[themePreset_<=ThemePresets::ClassicLight?themePreset_:ThemePresets::Default][i];
 }
+void Display::sleepPanel(){
+  if(panelAsleep)return;
+  tft.enableSleep(true);
+  panelSleptAt=millis();
+  panelAsleep=true;
+}
+void Display::wakePanel(){
+  if(!panelAsleep)return;
+  // ST7735S requires time between sleep commands and before drawing after SLPOUT.
+  constexpr uint32_t settleMs=120;
+  const uint32_t asleepFor=millis()-panelSleptAt;
+  if(asleepFor<settleMs)delay(settleMs-asleepFor);
+  tft.enableSleep(false);
+  delay(settleMs);
+  panelAsleep=false;
+}
 void Display::clear(){surface().fillRect(OX,OY,160,128,bg);}
 void Display::startFrame(){inFrame=(buffer && buffer->getBuffer());}
 void Display::endFrame(){

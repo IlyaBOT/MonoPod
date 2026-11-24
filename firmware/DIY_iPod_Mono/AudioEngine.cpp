@@ -47,6 +47,10 @@ uint32_t AudioEngine::ordinal() const{AUDIO_LOCK();return queuePos>=0?(uint32_t)
 uint32_t AudioEngine::queueSize() const{AUDIO_LOCK();return (uint32_t)queue.size();}
 String AudioEngine::errorText() const{AUDIO_LOCK();return error;}
 bool AudioEngine::backgroundSuspended() const{AUDIO_LOCK();return backgroundSuspended_;}
+bool AudioEngine::idleForSleep() const{
+  AUDIO_LOCK();
+  return !backgroundSuspended_ && (!decoder || pausedState) && (!clickMix || clickMix->idle());
+}
 AudioOutput* AudioEngine::externalAudioSink() const{AUDIO_LOCK();return sink;}
 bool AudioEngine::begin() {
   if(!mutex)mutex=xSemaphoreCreateRecursiveMutex();
@@ -241,13 +245,14 @@ uint8_t AudioEngine::approximateProgress() const {
 void AudioEngine::next(bool userInitiated){
   AUDIO_LOCK();
   if(queue.empty()||queuePos<0)return;
-  if(!userInitiated && settings.data.repeat==RepeatMode::One){startFile(queue[queuePos]);return;}
-  if(settings.data.shuffle && queue.size()>1){
+  const auto options=settings.playbackOptions();
+  if(!userInitiated && options.repeat==RepeatMode::One){startFile(queue[queuePos]);return;}
+  if(options.shuffle && queue.size()>1){
     int next=queuePos;while(next==queuePos)next=random(queue.size());queuePos=next;
   }else{
     queuePos++;
     if(queuePos>=(int)queue.size()){
-      if(settings.data.repeat==RepeatMode::All)queuePos=0;
+      if(options.repeat==RepeatMode::All)queuePos=0;
       else{releaseDecoder();activeTrack=-1;return;}
     }
   }
@@ -259,7 +264,7 @@ void AudioEngine::previous(){
   // No byte-accurate seek in this audio pipeline. Replay if >3s, otherwise previous.
   if(elapsedSeconds()>3){startFile(queue[queuePos]);return;}
   if(queuePos>0)queuePos--;
-  else if(settings.data.repeat==RepeatMode::All)queuePos=queue.size()-1;
+  else if(settings.playbackOptions().repeat==RepeatMode::All)queuePos=queue.size()-1;
   startFile(queue[queuePos]);
 }
 void AudioEngine::suspendBackground(bool suspend){
@@ -267,18 +272,19 @@ void AudioEngine::suspendBackground(bool suspend){
   backgroundSuspended_=suspend;
   if(suspend && clickMix)clickMix->cancelClick();
 }
-void AudioEngine::loop(){
+bool AudioEngine::loop(){
   AUDIO_LOCK();
-  if(backgroundSuspended_)return;
+  if(backgroundSuspended_)return false;
   if(!decoder || pausedState){
     if(clickMix)clickMix->serviceIdle();
-    return;
+    return clickMix && !clickMix->idle();
   }
   if(decoder->isRunning()){
     if(!decoder->loop()){
       releaseDecoder();next(false);
     }
   }else {releaseDecoder();next(false);}
+  return decoder!=nullptr;
 }
  #if FEATURE_BLUETOOTH
 bool AudioEngine::switchBluetooth(bool on){

@@ -3,6 +3,19 @@
 #include <math.h>
 #include <driver/gpio.h>
 InputManager input;
+#if FEATURE_TOUCH_WHEEL
+namespace {
+struct WheelAxis {float x,y;};
+constexpr float kHalfSqrtThree=0.866025404f;
+constexpr WheelAxis kWheelAxes6[]={
+  {1,0},{0.5f,kHalfSqrtThree},{-0.5f,kHalfSqrtThree},
+  {-1,0},{-0.5f,-kHalfSqrtThree},{0.5f,-kHalfSqrtThree}
+};
+constexpr WheelAxis kWheelAxes4[]={{1,0},{0,1},{-1,0},{0,-1}};
+static_assert(Config::WHEEL_COUNT==4 || Config::WHEEL_COUNT==6,"Unsupported wheel geometry");
+constexpr const WheelAxis* kWheelAxes=Config::WHEEL_COUNT==6?kWheelAxes6:kWheelAxes4;
+}
+#endif
 void InputManager::begin() {
   pinMode(Config::PIN_BUTTON_ADC, INPUT);
 #if MONOPOD_BOARD == MONOPOD_BOARD_ESP32_S3
@@ -99,15 +112,15 @@ void InputManager::touchCalibrate() {
     base[i]=(uint32_t)(accum[i]/32ULL);
     raw[i]=base[i];
   }
-  touchValid=false;
-  touchSum=touchVector=touchX=touchY=0;
+  touchX=touchY=0;
   touchResetTracking();
 #endif
 }
 void InputManager::touchSample() {
 #if FEATURE_TOUCH_WHEEL
-  touchValid=true;
-  touchX=touchY=touchSum=touchVector=0;
+  bool touchValid=true;
+  float touchSum=0;
+  touchX=touchY=0;
   // Recover from a bad startup calibration (e.g. baseline 160k, raw 31k).
   // Do NOT attempt this for ordinary finger touches (they increase S3 readings).
   bool badBaseline=false;
@@ -124,8 +137,6 @@ void InputManager::touchSample() {
       touchCalibrate();
       badBaselineSamples=0;
     }
-    touchValid=false;
-    touchPresent=false;
     touchResetTracking();
     return;
   }
@@ -140,15 +151,16 @@ void InputManager::touchSample() {
     const float threshold=max((float)TOUCH_MIN_DELTA,(float)base[i]*(float)pct/100.0f);
     const float weight=max(0.0f,delta-threshold);
     if(weight>peakWeight)peakWeight=weight;
-    const float angle=i*(6.283185307f/(float)Config::WHEEL_COUNT);
-    touchX+=weight*cosf(angle);touchY+=weight*sinf(angle);touchSum+=weight;
+    touchX+=weight*kWheelAxes[i].x;
+    touchY+=weight*kWheelAxes[i].y;
+    touchSum+=weight;
   }
-  touchVector=hypotf(touchX,touchY);
   const float meanBase=baselineSum/(float)Config::WHEEL_COUNT;
+  const float minimumVector=touchSum*(float)TOUCH_DOM_PCT/100.0f;
   // Reject low-level and spatially ambiguous noise with proven fixed thresholds.
   touchPresent=touchValid && peakWeight>0 &&
     touchSum>max(15.0f,meanBase*(float)TOUCH_TOTAL_PCT/100.0f) &&
-    touchVector>touchSum*(float)TOUCH_DOM_PCT/100.0f;
+    touchX*touchX+touchY*touchY>minimumVector*minimumVector;
 #endif
 }
 Key InputManager::readWheel() {

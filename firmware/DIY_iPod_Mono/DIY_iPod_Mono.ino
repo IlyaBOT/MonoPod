@@ -26,6 +26,7 @@
 #include "Feedback.h"
 #include "Battery.h"
 #include "PowerGuard.h"
+#include "RuntimePower.h"
 #if FEATURE_BLUETOOTH
 #include "BluetoothOutput.h"
 #endif
@@ -34,9 +35,9 @@
 static TaskHandle_t monopodAudioTask=nullptr;
 static void audioCoreWorker(void*){
   for(;;){
-    player.loop();
-    // At least one tick for Wi-Fi/system scheduling. DMA covers this gap.
-    vTaskDelay(pdMS_TO_TICKS(1) ? pdMS_TO_TICKS(1) : 1);
+    // Never extend the gap while PCM music or a click is queued.
+    const TickType_t wait=pdMS_TO_TICKS(player.loop()?1:10);
+    vTaskDelay(wait ? wait : 1);
   }
 }
 #endif
@@ -139,6 +140,7 @@ void loop(){
     player.loop();
 #endif
   } // No second task owns Bad Apple's soundtrack
+  wifiNetworks.tick();
 #if FEATURE_WIFI_SYNC
   wifiSync.loop();
 #endif
@@ -148,6 +150,7 @@ void loop(){
   if(!devConsole.hardwareDisabled()){
     Key k=input.poll();
     if(k!=Key::None)ui.event(k,input.lastEventFromWheel());
+    else if(input.wheelTouched())ui.wheelActivity();
   }
   Key virtualKey=devConsole.pollKey();
   if(virtualKey!=Key::None)ui.event(virtualKey);
@@ -164,5 +167,6 @@ void loop(){
   clockService.loop();
   feedback.loop();
   settings.loop();
+  RuntimePower::step(usbStorage.attached() || usbStorage.busy() || usbSync.connected());
   delay(1);
 }

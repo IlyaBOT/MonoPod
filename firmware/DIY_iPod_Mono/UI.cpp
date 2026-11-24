@@ -25,8 +25,21 @@
 #include "IpodIdentity.h"
 #include <time.h>
 PlayerUI ui;
-void PlayerUI::begin(){wasWifiPending=false;wheelBurst=0;lastWheelTurnAt=0;page=Page::Home;lastHiddenTrack=player.active()?(int)player.current():-1;selectedSince=nowTitleSince=millis();marqueeSelection=-1;marqueeTitle="";lastMarqueeFrame=lastTitleFrame=UINT32_MAX;lastWiFiIndicator=255;lastPlaybackState=-1;blank=false;brightnessEditing=false;lastTouch=millis();backlight.wake();build();paint();}
-void PlayerUI::notify(const String& msg){blank=false;lastTouch=millis();backlight.wake();showMessage(msg);}
+void PlayerUI::begin(){wasWifiPending=false;wheelBurst=0;lastWheelTurnAt=0;page=Page::Home;selectedSince=nowTitleSince=millis();marqueeSelection=-1;marqueeTitle="";lastMarqueeFrame=lastTitleFrame=UINT32_MAX;lastWiFiIndicator=255;lastPlaybackState=-1;brightnessEditing=false;wakeScreen();build();paint();}
+void PlayerUI::notify(const String& msg){wakeScreen();showMessage(msg);}
+void PlayerUI::blankScreen(){
+  if(blank)return;
+  blank=true;blankedAt=millis();
+  backlight.sleep();
+}
+void PlayerUI::wakeScreen(){
+  if(blank){display.wakePanel();blank=false;dirty=true;}
+  lastTouch=millis();
+  backlight.wake();
+}
+void PlayerUI::wheelActivity(){
+  if(!syncMode.active() && !input.held())wakeScreen();
+}
 void PlayerUI::navigate(Page next){
   history.push_back({page,selected,scroll,activeCategory,filter});
   if(page==Page::WiFiNetworks && next!=Page::WiFiNetworks)wifiNetworks.leave();
@@ -286,8 +299,8 @@ void PlayerUI::open(){
         if(!all.empty()){settings.data.shuffle=true;settings.markDirty();chooseTrack(all[random(all.size())],all);}
         break;}
       case 4:
-        if(backlight.lit()){blank=true;backlight.sleep();}
-        else{blank=false;backlight.wake();}
+        if(backlight.lit())blankScreen();
+        else wakeScreen();
         dirty=true;break;
       case 5:if(player.active() && !player.paused())navigate(Page::NowPlaying);break;
     }return;
@@ -636,9 +649,9 @@ void PlayerUI::event(Key key,bool physicalWheel){
     }
     return;
   }
-  lastTouch=millis();
-  backlight.wake();
-  if(blank){blank=false;return;} // TFT RAM is retained when waking.
+  const bool wasBlank=blank;
+  wakeScreen();
+  if(wasBlank)return; // A first press wakes the UI without activating this selection.
   if(page==Page::Backlight && brightnessEditing){
     if(key==Key::Up || key==Key::Down || key==Key::Previous || key==Key::Next){
       const int delta=(key==Key::Up || key==Key::Previous)?-5:5;
@@ -903,14 +916,17 @@ void PlayerUI::loop(){
     badApple.loop();backlight.loop();return;
   }
 #endif
-  if(wifiSync.pending()!=wasWifiPending){wasWifiPending=wifiSync.pending();wifiConsentYes=false;dirty=true;}
   if(syncMode.is(SyncTransport::UsbMsc) && usbStorage.busy()){
     // USB host owns SD. Never update the TFT while USB/SPI sector I/O is live.
     backlight.loop();return;
   }
+  if(wifiSync.pending()!=wasWifiPending){
+    wasWifiPending=wifiSync.pending();wifiConsentYes=false;dirty=true;
+    if(wasWifiPending)wakeScreen();
+  }
   if(syncMode.active()){
     // Never blank the sync warning, navigate, run sleep timers or scan Wi-Fi.
-    blank=false;backlight.wake();backlight.loop();
+    wakeScreen();backlight.loop();
     if(dirty || millis()-lastRender>500UL)paint();
     return;
   }
@@ -921,7 +937,6 @@ void PlayerUI::loop(){
     if(page==Page::Home){build();}  // Show or hide Now Playing as playback starts/stops/pauses.
     dirty=true;
   }
-  wifiNetworks.tick();
   const bool wifiChanged=wifiNetworks.changed();
   if(page==Page::WiFi && wifiChanged)dirty=true;
   if(page==Page::WiFiNetworks && wifiChanged){
@@ -972,23 +987,16 @@ void PlayerUI::loop(){
 #endif
   if(sleepDeadline && (int32_t)(millis()-sleepDeadline)>=0){sleepDeadline=0;player.stop();dirty=true;}
   if(toastDeadline && (int32_t)(millis()-toastDeadline)>=0){toastDeadline=0;dirty=true;}
-  if(!blank &&
-    millis()-lastTouch>(uint32_t)settings.data.backlightSeconds*1000UL){
-    blank=true;lastHiddenRefresh=millis();backlight.sleep();
+  if(!wifiSync.pending() && !blank &&
+     millis()-lastTouch>(uint32_t)settings.data.backlightSeconds*1000UL){
+    blankScreen();
   }
-  // Keep the framebuffer current behind an unlit backlight; never call wake().
-  // Change of track has priority; otherwise do one refresh every 10 minutes.
-  if(blank && !syncMode.active()){
-    const uint32_t now=millis();
-    const int track=player.active()?(int)player.current():-1;
-    bool changedTrack=track!=lastHiddenTrack;
-    lastHiddenTrack=track;
-    if(changedTrack){nowTitleSince=now;lastTitleFrame=UINT32_MAX;}
-    if(changedTrack || now-lastHiddenRefresh>=600000UL){
-      paint();lastHiddenRefresh=now;
-    }
+  if(blank){
+    backlight.loop();
+    // Keep audio/SD running during playback. Idle can also stop the TFT controller.
+    if(playState!=1 && backlight.dark())display.sleepPanel();
+    return;
   }
-  if(!blank)lastHiddenTrack=player.active()?(int)player.current():-1;
   // Marquee is updated only when backlight is on. Selected rows go back to
   // their original text and ellipsis immediately when selection changes.
   if(!blank && !dirty){

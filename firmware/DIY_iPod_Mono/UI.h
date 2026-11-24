@@ -6,6 +6,9 @@ public:
   void begin();void event(Key key,bool physicalWheel=false);void loop();
   void redraw(){dirty=true;}
   void notify(const String& text);
+  void wheelActivity();
+  bool screenBlank() const{return blank;}
+  uint32_t screenBlankedAt() const{return blankedAt;}
 private:
   String shownClock="";
   bool wifiConsentYes=false,wasWifiPending=false;
@@ -26,9 +29,8 @@ private:
   uint32_t seekPreviewSeconds=0,lastSeekRequestedSeconds=0,seekPlaybackGeneration=0;
   uint32_t lastNowTime=UINT32_MAX;
   int lastNowTrack=-1;
-  int lastHiddenTrack=-1;
   bool dirty=true,blank=false,brightnessEditing=false;
-  uint32_t selectedSince=0,lastMarqueeFrame=UINT32_MAX,lastHiddenRefresh=0;
+  uint32_t selectedSince=0,lastMarqueeFrame=UINT32_MAX,blankedAt=0;
   uint32_t nowTitleSince=0,lastTitleFrame=UINT32_MAX;
   int marqueeSelection=-1;
   String marqueeTitle;
@@ -64,5 +66,7 @@ private:
   void bluetoothEvent(Key key);void paintBluetoothDialog();
 #endif
   void wifiConnect();void showMessage(const String& msg);
+  void blankScreen();
+  void wakeScreen();
 };
 extern PlayerUI ui;

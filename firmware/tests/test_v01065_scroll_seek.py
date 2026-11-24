@@ -9,7 +9,7 @@ def test_click_counts_rows_after_clamping():
 
 def test_hold_lock_returns_before_waking_backlight():
     ui=(R/'UI.cpp').read_text()
-    before_wake=ui.split('void PlayerUI::event(',1)[1].split('backlight.wake()',1)[0]
+    before_wake=ui.split('void PlayerUI::event(',1)[1].split('wakeScreen();',1)[0]
     hold_lock=before_wake.split('if(key==Key::HoldChanged && input.held()){',1)[1].split('}',1)[0]
     assert 'return;' in hold_lock
     assert 'blank=' not in hold_lock

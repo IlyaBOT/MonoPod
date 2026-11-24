@@ -14,8 +14,10 @@ public:
   void disconnect();     // User action: erase stored credentials and stop retries.
   void suspendForSync(); // Wi-Fi Sync owns the radio in AP mode.
   void resumeAfterSync();
+  bool powerDownForIdle();
+  void wakeFromIdle();
   bool scanning() const{return scanRunning;}
-  bool connecting()const{return connectRunning;}
+  bool connecting()const{return connectRunning || reconnectScan;}
   // Credentials were loaded at boot from NVS, or saved on a successful connection.
   bool hasSavedNetwork() const { return !savedSSID.isEmpty(); }
   bool connected()const;
@@ -29,6 +31,7 @@ private:
   std::vector<AccessPoint> aps;
   bool active=false,scanRunning=false,connectRunning=false,dirty=false;
   bool suspended=false,pendingSave=false,wasConnected=false;
+  bool idleSuspended=false,reconnectScan=false;
   uint8_t cachedBars=0;
   uint32_t lastScan=0,connectionStart=0,lastRssiSample=0;
   String message="";

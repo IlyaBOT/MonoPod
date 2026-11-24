@@ -17,7 +17,8 @@ def test_wifi_one_attempt_only():
     assert 'kConnectTimeoutMs=10000' in s
     assert 'WiFi.setAutoReconnect(false);' in s
     assert 'nextRetryAt' not in s
-    assert s.count('beginConnection(savedSSID,savedPassword,false)') == 1 # startup only
+    assert s.count('beginConnection(savedSSID,savedPassword,false)') == 2 # boot and one successful wake scan
+    assert 'if(knownNetworkVisible)beginConnection(savedSSID,savedPassword,false);' in s
     assert 'WiFi.disconnect(false);' in s
 
 def test_id3_uses_new_decoder():
@@ -60,10 +61,12 @@ def test_marquee_pixel_scrolling_and_clipping():
 
 def test_offscreen_backlight_stays_off():
     ui = (ROOT/'UI.cpp').read_text()
-    assert 'now-lastHiddenRefresh>=600000UL' in ui
-    assert 'lastHiddenTrack=track;' in ui
-    block = ui.split('if(blank && !syncMode.active()){')[1].split('// Marquee is updated')[0]
-    assert 'backlight.wake()' not in block
+    blank = ui.split('void PlayerUI::blankScreen(){',1)[1].split('void PlayerUI::wakeScreen(){',1)[0]
+    assert 'blankedAt=millis();' in blank and 'backlight.sleep();' in blank
+    loop = ui.split('void PlayerUI::loop(){',1)[1]
+    blank_loop = loop.split('  if(blank){',1)[1].split('// Marquee is updated',1)[0]
+    assert 'display.sleepPanel();' in blank_loop and 'return;' in blank_loop
+    assert 'paint()' not in blank_loop and 'backlight.wake()' not in blank_loop
 
 def test_default_metadata():
     library = (ROOT/'Library.cpp').read_text()

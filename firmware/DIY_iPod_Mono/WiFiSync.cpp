@@ -279,7 +279,6 @@ void WiFiSyncService::loop(){
    else if(running)stopListener();
  }
  if(!running)return;
- if(usingSta)wifiNetworks.tick();
  server.handleClient();
  if(waitingForConsent && millis()-requestSince>30000UL){waitingForConsent=false;requestDenied=true;ui.redraw();}
  if(syncModeActive){

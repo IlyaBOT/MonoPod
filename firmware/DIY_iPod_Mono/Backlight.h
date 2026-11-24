@@ -9,6 +9,7 @@ public:
   void loop();
   bool enabled() const { return ready; }
   bool lit() const { return desiredOn; }
+  bool dark() const { return !desiredOn && !moving; }
 private:
   bool ready=false, pwmAttached=false, desiredOn=false, moving=false;
   uint8_t configured=75, from=0, current=0, target=0;
