@@ -38,7 +38,7 @@ struct SettingsState {
   RepeatMode repeat = RepeatMode::Off;
   ClickerMode clicker = ClickerMode::Buzzer;
   bool fontSmoothing = false; // default: crisp 1-bit rasterization
-  UsbMode usbMode = UsbMode::MassStorage;
+  UsbMode usbMode = UsbMode::ITunes;
   uint8_t themePreset = ThemePresets::Default;
   String deviceName = DeviceName::Default;
 };

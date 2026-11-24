@@ -42,9 +42,6 @@ static void audioCoreWorker(void*){
 #endif
 void setup(){
   MONOPOD_LOG.begin(115200);
-#if FEATURE_USB_SYNC
-  Serial.begin(115200); // native USB CDC reserved for MPOD1 v4
-#endif
   delay(200);
   MONOPOD_LOG.printf("\nMonoPod v" MONOPOD_FIRMWARE_VERSION " / %s\n", MONOPOD_BOARD==MONOPOD_BOARD_ESP32_S3?"ESP32-S3":"original ESP32");
 #if defined(ARDUINO_ARCH_ESP32)

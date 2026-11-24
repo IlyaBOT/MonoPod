@@ -13,7 +13,7 @@ void SettingsStore::begin() {
   // v0.4 new key: do NOT read legacy clickmode (it encoded hardware Piezo/Haptic).
   data.clicker=(ClickerMode)constrain((int)pref.getUChar("clickroute",(uint8_t)ClickerMode::Buzzer),0,3);
   data.fontSmoothing=pref.getBool("fontAA",false);
-  data.usbMode=(UsbMode)constrain((int)pref.getUChar("usbmode",0),0,1);
+  data.usbMode=(UsbMode)constrain((int)pref.getUChar("usbmode",(uint8_t)UsbMode::ITunes),0,1);
   // A card upgraded from an earlier build can already have a custom theme.
   data.themePreset=constrain((int)pref.getUChar("theme",ThemePresets::Custom),0,ThemePresets::Custom);
   const String name=pref.getString("deviceName",DeviceName::Default);

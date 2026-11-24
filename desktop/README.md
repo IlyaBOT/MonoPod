@@ -1,6 +1,6 @@
 # MonoPod Desktop
 
-**Версия 1.4.0** · Windows 10/11 · C# / .NET 8 / Windows Forms
+**Версия 1.4.1** · Windows 10/11 · C# / .NET 8 / Windows Forms
 
 Приложение для управления музыкой и файлами на MonoPod с компьютера. Подключение поддерживается через USB CDC (протокол MPOD1) или Wi-Fi.
 

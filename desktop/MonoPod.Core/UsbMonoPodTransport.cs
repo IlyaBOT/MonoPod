@@ -46,7 +46,7 @@ public sealed partial class UsbMonoPodTransport : IMonoPodTransport, IClockTrans
         }
         catch (DeviceException e)
         {
-            if (e.Code is "SYNC_REQUIRED" or "NO_USB_SYNC" or "SYNC_BUSY" or "NO_SD")
+            if (e.Code is "SYNC_REQUIRED" or "NO_USB_SYNC" or "SYNC_BUSY" or "NO_SD" or "MSC_EJECT_REQUIRED")
                 sync = false;
             throw;
         }

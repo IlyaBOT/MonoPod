@@ -1,7 +1,6 @@
 #pragma once
 #include <Arduino.h>
 // Shared player/SD ownership gate for all transports.
-// USB MSC/iTunes backend is NOT implemented by this release.
 enum class SyncTransport : uint8_t { None=0, UsbCdc=1, WiFi=2, UsbMsc=3 };
 class SyncController {
 public:

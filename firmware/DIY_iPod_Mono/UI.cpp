@@ -154,7 +154,7 @@ void PlayerUI::build(){
     add(String(clockService.use24Hour()?"  ":"> ")+"12-Hour",12,false);break;
   case Page::UsbMode:
     add(String(settings.data.usbMode==UsbMode::MassStorage?"> ":"  ")+"Mass Storage",0,false);
-    add(String(settings.data.usbMode==UsbMode::ITunes?"> ":"  ")+"iTunes (Beta)",1,false);break;
+    add(String(settings.data.usbMode==UsbMode::ITunes?"> ":"  ")+"iTunes (Legacy)",1,false);break;
   case Page::FontSmoothing:
     add(String(settings.data.fontSmoothing?"  ":"> ")+"Off",0,false);
     add(String(settings.data.fontSmoothing?"> ":"  ")+"On",1,false);break;
@@ -188,7 +188,9 @@ void PlayerUI::build(){
     add("Brightness",3);
     add("Font Smoothing",5);
     add(String("Time Format: ")+(clockService.use24Hour()?"24-Hour":"12-Hour"),14);
+#if FEATURE_USB_MSC
     add("USB Mode",15);
+#endif
     add("Reset All Settings",13);
     add("Wi-Fi",7);
 #if FEATURE_BLUETOOTH
@@ -407,10 +409,10 @@ void PlayerUI::open(){
   }
   if(page==Page::UsbMode){
     settings.data.usbMode=(UsbMode)items[selected].id;settings.markDirty();settings.saveNow();
-#if MONOPOD_EXPERIMENTAL_USB_MSC
+#if MONOPOD_EXPERIMENTAL_APPLE_IDENTITY
     showMessage("Reboot for USB mode");
 #else
-    showMessage("USB MSC requires test build");
+    showMessage("Applies on next USB connect");
 #endif
     back();return;
   }

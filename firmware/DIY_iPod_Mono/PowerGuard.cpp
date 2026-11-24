@@ -11,6 +11,7 @@
 #include "SyncMode.h"
 #include "WiFiSync.h"
 #include "UsbSync.h"
+#include "UsbMassStorage.h"
 
 namespace {
 constexpr uint32_t kStateMagic = 0x4D504748; // 'MPGH'
@@ -169,7 +170,7 @@ void PowerGuard::loop() {
   lastProbe=now;
   // Avoid interrupting an active sync/OTA write; prevent updates at low
   // supply in a dedicated OTA preflight check in a later hardware revision.
-  if(wifiSync.busy() || usbSync.busy()) { belowSince=0;return; }
+  if(wifiSync.busy() || usbSync.busy() || usbStorage.busy()) { belowSince=0;return; }
   const uint16_t railMv=measureReleasedRail();
   if(!credibleReleased(railMv)) {belowSince=0;return;}
   if(railMv>kShutdownMv) {belowSince=0;return;}
